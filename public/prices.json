@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "currency": "SEK",
+  "materials": [
+    {
+      "id": "pla",
+      "name": "PLA",
+      "densityGcm3": 1.24,
+      "pricePerKg": 250
+    },
+    {
+      "id": "petg",
+      "name": "PETG",
+      "densityGcm3": 1.27,
+      "pricePerKg": 300
+    },
+    {
+      "id": "tpu",
+      "name": "TPU",
+      "densityGcm3": 1.21,
+      "pricePerKg": 450
+    }
+  ],
+  "filamentDiameterMm": 1.75,
+  "print": {
+    "infillPercent": 20,
+    "wallCount": 3,
+    "extrusionWidthMm": 0.45,
+    "supports": true,
+    "supportOverhangDeg": 45,
+    "supportDensityPercent": 15,
+    "supportHeightFactor": 0.3,
+    "maxSupportFraction": 0.35
+  },
+  "machine": {
+    "hourlyRate": 15,
+    "effectiveFlowMm3s": 9,
+    "layerHeightMm": 0.2,
+    "layerChangeSec": 3.5,
+    "printSpeedMmS": 50,
+    "firstLayerSpeedMmS": 20,
+    "travelSpeedMmS": 150
+  },
+  "buildVolume": {
+    "xMm": 270,
+    "yMm": 270,
+    "zMm": 270
+  },
+  "minimumOrder": 50
+}
