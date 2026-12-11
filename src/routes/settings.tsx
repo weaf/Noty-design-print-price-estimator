@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { buildQuote } from "~/lib/estimate";
-import { sampleModels } from "~/lib/mesh";
+import { sampleModels, toBinaryStl } from "~/lib/mesh";
+import type { BrowserSlice } from "~/lib/slicer.browser";
 import { loadPrices, pricesFetchedAt } from "~/lib/prices";
 import {
   PRICES_CACHE_MINUTES,
@@ -17,6 +18,9 @@ import {
 export const Route = createFileRoute("/settings")({
   component: SettingsPage,
 });
+
+/** Wait this long after the last keystroke before slicing the sample again. */
+const SLICE_DEBOUNCE_MS = 600;
 
 const kr = (value: number) => `${value.toFixed(2).replace(".", ",")} kr`;
 const grams = (value: number) => `${value.toFixed(1).replace(".", ",")} g`;
@@ -97,12 +101,67 @@ function SettingsPage() {
   const [sample] = useState(() => sampleModels()[1] ?? sampleModels()[0]);
   const materialId = draft.materials[0]?.id ?? "";
 
-  // The live sample quote: the built-in model priced with the draft settings,
-  // so every keystroke shows what the change does to a real quote.
+  // The live sample quote is the real slice, in this browser, of the built-in
+  // sample model — the same model, scale and engine the quote tool uses — so the
+  // grams and print time here are the numbers a customer sees for the same
+  // settings. The slice is debounced while the owner types; the geometry
+  // estimate stays only as a labelled fallback for a browser that cannot slice.
+  const [slice, setSlice] = useState<BrowserSlice | null>(null);
+  const [slicing, setSlicing] = useState(true);
+  const sliceToken = useRef(0);
+  const slicedKey = useRef<string | null>(null);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+
+  /** The settings a slice actually depends on — a price-only edit needs no re-slice. */
+  const sliceKey = useMemo(
+    () =>
+      JSON.stringify({
+        materialId,
+        print: draft.print,
+        layerHeight: draft.machine.layerHeightMm,
+        printSpeed: draft.machine.printSpeedMmS,
+        firstLayerSpeed: draft.machine.firstLayerSpeedMmS,
+        travelSpeed: draft.machine.travelSpeedMmS,
+        buildVolume: draft.buildVolume,
+        filamentDiameter: draft.filamentDiameterMm,
+        densities: draft.materials.map((material) => [material.id, material.densityGcm3]),
+      }),
+    [draft, materialId],
+  );
+
+  useEffect(() => {
+    if (!sample) return;
+    if (slicedKey.current === sliceKey) return;
+    const token = ++sliceToken.current;
+    setSlicing(true);
+    const timer = setTimeout(() => {
+      void (async () => {
+        const stl = toBinaryStl(sample.mesh.positions, 1);
+        let result: BrowserSlice | null = null;
+        try {
+          const { sliceInBrowser } = await import("~/lib/slicer.browser");
+          result = await sliceInBrowser(stl, draftRef.current, materialId);
+        } catch {
+          result = null;
+        }
+        if (token !== sliceToken.current) return;
+        slicedKey.current = sliceKey;
+        setSlice(result);
+        setSlicing(false);
+      })();
+    }, SLICE_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [sliceKey, sample, materialId]);
+
+  // Priced from the sliced grams and seconds; while a fresh slice is running the
+  // last one stays on screen (dimmed) so the page never blanks as you type.
   const quote = useMemo(() => {
     if (!sample) return null;
-    return buildQuote({ metrics: sample.mesh.metrics, settings: draft, materialId, scalePercent: 100 });
-  }, [draft, materialId, sample]);
+    return buildQuote({ metrics: sample.mesh.metrics, settings: draft, materialId, scalePercent: 100, sliced: slice });
+  }, [draft, materialId, sample, slice]);
+
+  const slicedMethod = !slicing && quote?.method === "slicer";
 
   const edited = useMemo(
     () => JSON.stringify(normaliseSettings(draft)) !== JSON.stringify(normaliseSettings(live)),
@@ -332,33 +391,44 @@ function SettingsPage() {
             <div className="rounded-2xl border border-white/10 bg-[#0c0e11] p-5">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-white">Live sample quote</h2>
-                <span
-                  className={`rounded-full border px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.14em] ${
-                    edited
-                      ? "border-amber-400/30 bg-amber-400/10 text-amber-300"
-                      : "border-emerald-400/25 bg-emerald-400/10 text-emerald-300"
-                  }`}
-                >
-                  {edited ? "Edited" : "Live"}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  {slicing && (
+                    <span className="flex items-center gap-1.5 rounded-full border border-sky-400/30 bg-sky-400/10 px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.14em] text-sky-300">
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-300" />
+                      Slicing…
+                    </span>
+                  )}
+                  <span
+                    className={`rounded-full border px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.14em] ${
+                      edited
+                        ? "border-amber-400/30 bg-amber-400/10 text-amber-300"
+                        : "border-emerald-400/25 bg-emerald-400/10 text-emerald-300"
+                    }`}
+                  >
+                    {edited ? "Edited" : "Live"}
+                  </span>
+                </div>
               </div>
               <p className="mt-1 text-[11px] text-zinc-500">
                 {sample?.name} · {sample?.note} · 100 % · {quote?.material.name}
               </p>
 
-              <div className="mt-4 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3">
+              <div className={`mt-4 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3 transition-opacity ${slicing ? "opacity-50" : ""}`}>
                 <p className="text-[10px] uppercase tracking-[0.14em] text-zinc-500">Filament</p>
                 <p className="mt-1 text-2xl font-semibold tracking-tight text-white">
-                  {quote ? grams(quote.filamentGrams) : "—"}
+                  {quote ? grams(quote.filamentGrams) : slicing ? "…" : "—"}
                 </p>
                 <p className="mt-1 text-[11px] text-zinc-500">
                   {quote ? `${quote.filamentMetres.toFixed(1).replace(".", ",")} m · ${quote.material.pricePerKg} kr/kg` : "—"}
                 </p>
               </div>
 
-              <div className="mt-3 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3">
+              <div className={`mt-3 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3 transition-opacity ${slicing ? "opacity-50" : ""}`}>
                 <p className="text-[10px] uppercase tracking-[0.14em] text-zinc-500">Print time</p>
                 <p className="mt-1 text-sm font-medium text-zinc-100">{quote ? duration(quote.printSeconds) : "—"}</p>
+                <p className="mt-1 text-[11px] text-zinc-500">
+                  {slicing ? "slicing the sample…" : quote ? quote.methodLabel : "—"}
+                </p>
               </div>
 
               <div className="mt-4">
@@ -374,8 +444,11 @@ function SettingsPage() {
               </div>
 
               <p className="mt-4 text-[11px] leading-relaxed text-zinc-500">
-                Priced from the model's geometry at the settings on this page — the same arithmetic the quote tool uses, minus
-                the slice, so it updates as you type.
+                {slicing
+                  ? "Slicing the sample in your browser with these settings — the numbers above are the previous slice and update the moment it finishes."
+                  : slicedMethod
+                    ? "Sliced in your browser with the OrcaSlicer engine and exactly these settings. Same model, same scale, same engine as the quote tool, so these grams and this print time are what a customer sees."
+                    : "The slicer could not run in this browser, so this is the labelled geometry estimate. A customer with a working slicer gets the real sliced numbers."}
               </p>
               {loaded && (
                 <p className="mt-2 text-[11px] text-zinc-600">
