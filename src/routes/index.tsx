@@ -39,7 +39,6 @@ function Home() {
   const [dragging, setDragging] = useState(false);
   const [slicedInBrowser, setSlicedInBrowser] = useState(false);
   const dragDepth = useRef(0);
-  const abortRef = useRef<AbortController | null>(null);
   /** Identifies the newest quote request, so a slow slice cannot overwrite a newer one. */
   const sliceToken = useRef(0);
   const [samples] = useState(() => sampleModels());
@@ -66,16 +65,16 @@ function Home() {
 
   const requestQuote = useCallback(
     async (target: ParsedMesh, chosenMaterial: string, scale: number) => {
-      abortRef.current?.abort();
       const token = ++sliceToken.current;
       setLoadingQuote(true);
       // The model goes to the slicer as a binary STL at the chosen scale.
       const stl = toBinaryStl(target.positions, scale / 100);
 
       try {
-        // 1. Slice it here, in the visitor's browser (OrcaSlicer compiled to
-        //    WASM), with the print settings from prices.json. Nothing is
-        //    uploaded, and grams and print time come out of the G-code.
+        // Slice it here, in the visitor's browser (OrcaSlicer compiled to WASM),
+        // with the print settings from prices.json. Nothing is uploaded, and the
+        // grams and the print time come out of the G-code. There is no server to
+        // fall back on: this is the whole slicer.
         try {
           const { sliceInBrowser } = await import("~/lib/slicer.browser");
           const sliced = await sliceInBrowser(stl, settings, chosenMaterial);
@@ -94,54 +93,12 @@ function Home() {
             return;
           }
         } catch {
-          // fall through to the server
+          // fall through to the geometry estimate
         }
         if (token !== sliceToken.current) return;
 
-        // 2. The server slice, kept as a fallback while the browser one beds in.
-        try {
-          const controller = new AbortController();
-          abortRef.current = controller;
-          const form = new FormData();
-          form.set("model", new Blob([stl], { type: "model/stl" }), "model.stl");
-          form.set("metrics", JSON.stringify(target.metrics));
-          form.set("materialId", chosenMaterial);
-          form.set("scalePercent", String(scale));
-
-          const response = await fetch("/api/quote", {
-            method: "POST",
-            body: form,
-            signal: controller.signal,
-          });
-          if (response.ok) {
-            const data = (await response.json()) as { quote: Quote };
-            if (token !== sliceToken.current) return;
-            setSlicedInBrowser(false);
-            // The server sliced it; the price is still computed here, from the
-            // settings this page loaded, so prices.json stays the only source.
-            setQuote(
-              buildQuote({
-                metrics: target.metrics,
-                settings,
-                materialId: chosenMaterial,
-                scalePercent: scale,
-                sliced: {
-                  grams: data.quote.filamentGrams,
-                  metres: data.quote.filamentMetres,
-                  seconds: data.quote.printSeconds,
-                  slicer: "CuraEngine",
-                },
-              }),
-            );
-            return;
-          }
-        } catch (err) {
-          if ((err as Error).name === "AbortError") return;
-        }
-        if (token !== sliceToken.current) return;
-
-        // 3. No slicer at all — no server and a browser that will not run WASM:
-        //    the geometry estimate, computed here.
+        // No slice: a browser that will not run WASM, or a file the slicer
+        // refused. The geometry estimate, computed here and labelled as one.
         setSlicedInBrowser(false);
         setQuote(buildQuote({ metrics: target.metrics, settings, materialId: chosenMaterial, scalePercent: scale }));
       } finally {
@@ -487,11 +444,9 @@ function Home() {
 
           <div className="mt-auto px-6 pb-6 pt-6">
             <p className="text-[11px] leading-relaxed text-zinc-500">
-              {quote?.method === "slicer" && slicedInBrowser
+              {quote?.method === "slicer"
                 ? "Sliced in your browser with the OrcaSlicer engine and this site's print settings — the grams and the print time are read straight out of the G-code it produced. Your model never left this page. Final price is confirmed when the order is placed."
-                : quote?.method === "slicer"
-                  ? "Your model was sliced on our server with the print profile we use, so the grams and the print time are real slicer numbers. Final price is confirmed when the order is placed."
-                  : "Estimated from your model's geometry, its size and the material you picked — the slicer could not run for this file. Final price is confirmed after slicing."}
+                : "Estimated from your model's geometry, its size and the material you picked — the slicer could not run for this file. Final price is confirmed after slicing."}
             </p>
           </div>
         </aside>

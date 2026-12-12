@@ -4,7 +4,14 @@ import viteReact from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import tsConfigPaths from "vite-tsconfig-paths";
 
+// GitHub Pages build. The Pages site is a static SPA served from a project
+// sub-path, so Vite's base has to match or every asset (and the slicer worker)
+// 404s, and TanStack Start has to emit a single client-rendered shell instead of
+// an SSR server. Left unset, the dev server and the server build are unchanged.
+const pagesBase = process.env.PAGES_BASE;
+
 export default defineConfig({
+  base: pagesBase ?? "/",
   server: {
     port: 3000,
     host: true,
@@ -34,7 +41,7 @@ export default defineConfig({
     tsConfigPaths({
       projects: ["./tsconfig.json"],
     }),
-    tanstackStart(),
+    tanstackStart(pagesBase ? { spa: { enabled: true } } : {}),
     viteReact(),
   ],
   // The browser slicer (three-slicer) runs in a module worker whose kernel glue

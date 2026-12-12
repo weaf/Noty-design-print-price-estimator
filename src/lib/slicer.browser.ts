@@ -11,7 +11,7 @@
  * back out of the G-code that slice produces.
  *
  * Every entry point returns null rather than throwing: the caller then falls back
- * to the server slice (and, failing that, the geometry estimate).
+ * to the geometry estimate, labelled as an estimate.
  */
 import type { Settings } from "./pricing.config";
 

@@ -19,7 +19,9 @@ export const Route = createRootRoute({
     // Ad review refuses a site with no favicon, so every site starts with one.
     links: [
       { rel: "stylesheet", href: appCss },
-      { rel: "icon", type: "image/png", href: "/favicon.png" },
+      // Vite's base, so the icon still resolves when the site is served from a
+      // sub-path (GitHub Pages).
+      { rel: "icon", type: "image/png", href: `${import.meta.env.BASE_URL}favicon.png` },
     ],
   }),
   notFoundComponent: () => <div>Page not found</div>,
