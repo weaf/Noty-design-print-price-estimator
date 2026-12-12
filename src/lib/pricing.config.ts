@@ -14,7 +14,8 @@ export const PRICES_JSON_VERSION = 1;
  * The one place the settings file's address is written down. Moving the file —
  * to the raw GitHub URL, say — is a change to this line and nothing else.
  */
-export const PRICES_JSON_URL = "/prices.json";
+export const PRICES_JSON_URL =
+  "https://raw.githubusercontent.com/weaf/Noty-design-print-price-estimator/main/prices.json";
 
 /** How long a loaded file is trusted before the page fetches it again. */
 export const PRICES_CACHE_MINUTES = 30;
