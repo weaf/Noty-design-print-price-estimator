@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import { ModelViewer } from "~/components/ModelViewer";
+import { QuoteRequestForm } from "~/components/QuoteRequestForm";
 import { buildQuote, type Quote } from "~/lib/estimate";
 import { loadPrices } from "~/lib/prices";
 import { defaultSettings, type Settings } from "~/lib/pricing.config";
@@ -481,6 +482,8 @@ function Home() {
               </span>
             </div>
           </div>
+
+          {quote && mesh && <QuoteRequestForm modelName={mesh.name} quote={quote} />}
 
           <div className="mt-auto px-6 pb-6 pt-6">
             <p className="text-[11px] leading-relaxed text-zinc-500">
