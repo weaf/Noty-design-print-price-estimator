@@ -6,13 +6,13 @@
       "id": "pla",
       "name": "PLA",
       "densityGcm3": 1.24,
-      "pricePerKg": 250
+      "pricePerKg": 100
     },
     {
       "id": "petg",
       "name": "PETG",
-      "densityGcm3": 1.27,
-      "pricePerKg": 300
+      "densityGcm3": 1.24,
+      "pricePerKg": 100
     },
     {
       "id": "tpu",
