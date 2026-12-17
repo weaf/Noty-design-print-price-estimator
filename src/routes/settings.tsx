@@ -11,7 +11,6 @@ import {
   defaultSettings,
   normaliseSettings,
   pricesJson,
-  type Material,
   type Settings,
 } from "~/lib/pricing.config";
 
@@ -53,11 +52,6 @@ const PRINT_FIELDS: Field[] = [
   { path: "buildVolume.xMm", label: "Build volume X", unit: "mm", step: 1, min: 10, max: 2000 },
   { path: "buildVolume.yMm", label: "Build volume Y", unit: "mm", step: 1, min: 10, max: 2000 },
   { path: "buildVolume.zMm", label: "Build volume Z", unit: "mm", step: 1, min: 10, max: 2000 },
-];
-
-const PRICE_FIELDS: Field[] = [
-  { path: "machine.hourlyRate", label: "Machine rate", unit: "kr/h", step: 1, min: 0, max: 5000 },
-  { path: "minimumOrder", label: "Minimum order", unit: "kr", step: 1, min: 0, max: 100000 },
 ];
 
 function readNumber(source: Settings, path: string): number {
@@ -190,26 +184,6 @@ function SettingsPage() {
     URL.revokeObjectURL(url);
   };
 
-  const updateMaterial = (index: number, patch: Partial<Material>) => {
-    setDraft((current) => ({
-      ...current,
-      materials: current.materials.map((material, i) => (i === index ? { ...material, ...patch } : material)),
-    }));
-  };
-
-  const addMaterial = () => {
-    setDraft((current) => {
-      const index = current.materials.length + 1;
-      return {
-        ...current,
-        materials: [
-          ...current.materials,
-          { id: `material-${index}`, name: `Material ${index}`, pricePerKg: 250, densityGcm3: 1.24 },
-        ],
-      };
-    });
-  };
-
   return (
     <div className="min-h-dvh bg-[#08090b] px-5 py-10 text-zinc-100 sm:px-8">
       <div className="mx-auto w-full max-w-6xl">
@@ -242,78 +216,38 @@ function SettingsPage() {
         </header>
 
         <p className="mt-6 max-w-3xl text-sm leading-relaxed text-zinc-400">
-          Everything the quote uses: the filaments, their prices, and the print settings the model is sliced with. Play with
-          the numbers — the sample quote on the right updates as you type. When you are happy, copy or download{" "}
+          The print settings the model is sliced with — infill, walls, layer height, supports, speeds and build volume. Play
+          with the numbers and the sample quote on the right updates as you type. When you are happy, copy or download{" "}
           <code className="rounded bg-white/10 px-1 py-0.5 text-[12px] text-zinc-200">prices.json</code> and commit it to the
-          repository: that is what changes the live site, not this page.
+          repository: that is what changes the live site, not this page. Materials and prices are not edited here — they come
+          from the <code className="rounded bg-white/10 px-1 py-0.5 text-[12px] text-zinc-200">prices.json</code> on GitHub.
         </p>
 
         <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
           <div className="flex flex-col gap-6">
-            {/* Filaments */}
+            {/* Filaments — read from prices.json, not edited here */}
             <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-white">Filaments</h2>
-                <button
-                  type="button"
-                  onClick={addMaterial}
-                  className="rounded-full border border-white/15 px-3 py-1 text-xs text-zinc-300 transition hover:bg-white/10"
-                >
-                  Add filament
-                </button>
+                <span className="rounded-full border border-white/15 px-3 py-1 text-[10px] uppercase tracking-[0.14em] text-zinc-400">
+                  Read-only
+                </span>
               </div>
-
-              <div className="mt-4 flex flex-col gap-3">
-                {draft.materials.map((material, index) => (
-                  <div
-                    key={index}
-                    className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"
+              <div className="mt-4 flex flex-wrap gap-2">
+                {live.materials.map((material) => (
+                  <span
+                    key={material.id}
+                    className="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-zinc-300"
                   >
-                    <Field label="Name">
-                      <input
-                        value={material.name}
-                        onChange={(event) => updateMaterial(index, { name: event.target.value })}
-                        className={inputClass}
-                      />
-                    </Field>
-                    <Field label="Price / kg">
-                      <input
-                        type="number"
-                        step={1}
-                        min={0}
-                        value={Number.isFinite(material.pricePerKg) ? material.pricePerKg : ""}
-                        onChange={(event) => updateMaterial(index, { pricePerKg: Number(event.target.value) })}
-                        className={`${inputClass} tabular-nums`}
-                      />
-                    </Field>
-                    <Field label="Density g/cm³">
-                      <input
-                        type="number"
-                        step={0.01}
-                        min={0.1}
-                        value={Number.isFinite(material.densityGcm3) ? material.densityGcm3 : ""}
-                        onChange={(event) => updateMaterial(index, { densityGcm3: Number(event.target.value) })}
-                        className={`${inputClass} tabular-nums`}
-                      />
-                    </Field>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDraft((current) => ({
-                          ...current,
-                          materials: current.materials.filter((_, i) => i !== index),
-                        }))
-                      }
-                      disabled={draft.materials.length <= 1}
-                      className="rounded-lg border border-white/10 px-2.5 py-1.5 text-xs text-zinc-400 transition hover:border-rose-400/40 hover:text-rose-300 disabled:opacity-30"
-                    >
-                      Remove
-                    </button>
-                  </div>
+                    {material.name}
+                    <span className="ml-2 tabular-nums text-zinc-400">{material.pricePerKg} kr/kg</span>
+                  </span>
                 ))}
               </div>
-              <p className="mt-3 text-[11px] text-zinc-500">
-                Customers see the name and the price per kg. Density is only used to turn a sliced volume into grams.
+              <p className="mt-3 text-[11px] leading-relaxed text-zinc-500">
+                Materials, their prices per kg and their densities live only in{" "}
+                <code className="text-zinc-400">prices.json</code> on GitHub. They are read here and used by the sample quote,
+                never edited on this page.
               </p>
             </section>
 
@@ -336,16 +270,6 @@ function SettingsPage() {
                   />
                   <span className="text-[11px] uppercase tracking-[0.12em] text-zinc-400">Supports</span>
                 </label>
-              </div>
-            </section>
-
-            {/* Pricing */}
-            <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
-              <h2 className="text-sm font-semibold text-white">Pricing</h2>
-              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
-                {PRICE_FIELDS.map((field) => (
-                  <NumberField key={field.path} draft={draft} field={field} onChange={setDraft} />
-                ))}
               </div>
             </section>
 
@@ -380,7 +304,8 @@ function SettingsPage() {
                 {json}
               </pre>
               <p className="mt-3 text-[11px] leading-relaxed text-zinc-500">
-                Commit this file as <code className="text-zinc-400">public/prices.json</code>. The site refetches it every{" "}
+                This file carries your print settings plus the materials and prices already in prices.json. Commit it as{" "}
+                <code className="text-zinc-400">prices.json</code> in the repository root. The site refetches it every{" "}
                 {PRICES_CACHE_MINUTES} minutes, so a committed change shows up on the quote tool within half an hour.
               </p>
             </section>
