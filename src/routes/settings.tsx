@@ -225,32 +225,6 @@ function SettingsPage() {
 
         <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
           <div className="flex flex-col gap-6">
-            {/* Filaments — read from prices.json, not edited here */}
-            <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-white">Filaments</h2>
-                <span className="rounded-full border border-white/15 px-3 py-1 text-[10px] uppercase tracking-[0.14em] text-zinc-400">
-                  Read-only
-                </span>
-              </div>
-              <div className="mt-4 flex flex-wrap gap-2">
-                {live.materials.map((material) => (
-                  <span
-                    key={material.id}
-                    className="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-zinc-300"
-                  >
-                    {material.name}
-                    <span className="ml-2 tabular-nums text-zinc-400">{material.pricePerKg} kr/kg</span>
-                  </span>
-                ))}
-              </div>
-              <p className="mt-3 text-[11px] leading-relaxed text-zinc-500">
-                Materials, their prices per kg and their densities live only in{" "}
-                <code className="text-zinc-400">prices.json</code> on GitHub. They are read here and used by the sample quote,
-                never edited on this page.
-              </p>
-            </section>
-
             {/* Printing */}
             <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
               <h2 className="text-sm font-semibold text-white">Printing</h2>
