@@ -6,11 +6,8 @@ import type { BrowserSlice } from "~/lib/slicer.browser";
 import { loadPrices, pricesFetchedAt } from "~/lib/prices";
 import {
   PRICES_CACHE_MINUTES,
-  PRICES_JSON_URL,
-  PRICES_JSON_VERSION,
   defaultSettings,
   normaliseSettings,
-  pricesJson,
   type Settings,
 } from "~/lib/pricing.config";
 
@@ -76,7 +73,6 @@ function SettingsPage() {
   const [draft, setDraft] = useState<Settings>(defaultSettings);
   const [fetchedAt, setFetchedAt] = useState<number | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -162,28 +158,6 @@ function SettingsPage() {
     [draft, live],
   );
 
-  const json = useMemo(() => pricesJson(draft), [draft]);
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(json);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
-    }
-  };
-
-  const download = () => {
-    const blob = new Blob([json], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "prices.json";
-    anchor.click();
-    URL.revokeObjectURL(url);
-  };
-
   return (
     <div className="min-h-dvh bg-[#08090b] px-5 py-10 text-zinc-100 sm:px-8">
       <div className="mx-auto w-full max-w-6xl">
@@ -217,10 +191,10 @@ function SettingsPage() {
 
         <p className="mt-6 max-w-3xl text-sm leading-relaxed text-zinc-400">
           The print settings the model is sliced with — infill, walls, layer height, supports, speeds and build volume. Play
-          with the numbers and the sample quote on the right updates as you type. When you are happy, copy or download{" "}
-          <code className="rounded bg-white/10 px-1 py-0.5 text-[12px] text-zinc-200">prices.json</code> and commit it to the
-          repository: that is what changes the live site, not this page. Materials and prices are not edited here — they come
-          from the <code className="rounded bg-white/10 px-1 py-0.5 text-[12px] text-zinc-200">prices.json</code> on GitHub.
+          with the numbers and the sample quote on the right updates as you type. Nothing here is saved: materials, prices
+          and these settings go live only when{" "}
+          <code className="rounded bg-white/10 px-1 py-0.5 text-[12px] text-zinc-200">prices.json</code> is edited by hand in
+          the repository.
         </p>
 
         <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -245,43 +219,6 @@ function SettingsPage() {
                   <span className="text-[11px] uppercase tracking-[0.12em] text-zinc-400">Supports</span>
                 </label>
               </div>
-            </section>
-
-            {/* JSON */}
-            <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-sm font-semibold text-white">prices.json</h2>
-                  <p className="mt-1 text-[11px] text-zinc-500">
-                    Version {PRICES_JSON_VERSION} · exactly what the quote reads from{" "}
-                    <code className="text-zinc-400">{PRICES_JSON_URL}</code>
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void copy()}
-                    className="rounded-lg border border-white/15 px-3.5 py-1.5 text-xs text-zinc-200 transition hover:bg-white/10"
-                  >
-                    {copied ? "Copied" : "Copy"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={download}
-                    className="rounded-lg bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-900 transition hover:bg-zinc-200"
-                  >
-                    Download prices.json
-                  </button>
-                </div>
-              </div>
-              <pre className="mt-4 max-h-80 overflow-auto rounded-xl border border-white/10 bg-black/40 p-4 text-[11px] leading-relaxed text-zinc-300">
-                {json}
-              </pre>
-              <p className="mt-3 text-[11px] leading-relaxed text-zinc-500">
-                This file carries your print settings plus the materials and prices already in prices.json. Commit it as{" "}
-                <code className="text-zinc-400">prices.json</code> in the repository root. The site refetches it every{" "}
-                {PRICES_CACHE_MINUTES} minutes, so a committed change shows up on the quote tool within half an hour.
-              </p>
             </section>
           </div>
 
