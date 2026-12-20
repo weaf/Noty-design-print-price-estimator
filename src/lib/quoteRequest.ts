@@ -6,7 +6,7 @@
  * configuration — replace the placeholder with the owner's address and every
  * quote request goes there.
  */
-export const QUOTE_REQUEST_EMAIL = "replace-me@notydesign.se";
+export const QUOTE_REQUEST_EMAIL = "sakrofag@gmail.com";
 
 /** What a customer fills in, plus the quote they are asking about. */
 export type QuoteRequestInput = {
