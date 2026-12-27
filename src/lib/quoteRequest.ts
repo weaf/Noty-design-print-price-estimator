@@ -2,11 +2,14 @@
  * Where quote requests go.
  *
  * There is no server and no email service: a request leaves through the
- * customer's own mail client as a `mailto:` link. This one constant is the whole
- * configuration — replace the placeholder with the owner's address and every
- * quote request goes there.
+ * customer's own mail client as a `mailto:` link. The owner is the recipient;
+ * the assistant's mailbox is CC'd (owner decision 2026-12-27) so it can help
+ * analyse requests. The customer sees both addresses in their mail client.
  */
 export const QUOTE_REQUEST_EMAIL = "sakrofag@gmail.com";
+
+/** CC on every quote request: the assistant\'s mailbox, for analysis help. */
+export const QUOTE_REQUEST_CC_EMAIL = "tonyjadi@muse.ai";
 
 /** What a customer fills in, plus the quote they are asking about. */
 export type QuoteRequestInput = {
@@ -75,8 +78,12 @@ export function quoteRequestBody(input: QuoteRequestInput): string {
 }
 
 /** The `mailto:` the customer's mail client opens, pre-filled with everything above. */
-export function quoteRequestMailto(input: QuoteRequestInput, to = QUOTE_REQUEST_EMAIL): string {
+export function quoteRequestMailto(
+  input: QuoteRequestInput,
+  to = QUOTE_REQUEST_EMAIL,
+  cc = QUOTE_REQUEST_CC_EMAIL,
+): string {
   const subject = encodeURIComponent(quoteRequestSubject(input));
   const body = encodeURIComponent(quoteRequestBody(input));
-  return `mailto:${to}?subject=${subject}&body=${body}`;
+  return `mailto:${to}?cc=${encodeURIComponent(cc)}&subject=${subject}&body=${body}`;
 }
