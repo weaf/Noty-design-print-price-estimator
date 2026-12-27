@@ -38,6 +38,13 @@ libraries — to every visitor. Keeping this repository public (with the site so
 private, the AGPL obligation is not met unless the source is published some other way, and
 the site's use of `three-slicer` would need to be reconsidered.
 
+## Languages
+
+The UI is Swedish/English with a SV/EN switcher in the header (no i18n
+library): typed dictionaries in `src/lib/i18n.ts`, saved choice in
+localStorage, otherwise Swedish browsers get Swedish and everyone else
+English. The quote email and number format follow the chosen language.
+
 ## Running locally
 
 ```sh

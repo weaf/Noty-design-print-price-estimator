@@ -5,7 +5,9 @@ import { QuoteRequestForm } from "~/components/QuoteRequestForm";
 import { buildQuote, type Quote } from "~/lib/estimate";
 import { cachedPrices, loadPrices } from "~/lib/prices";
 import type { Settings } from "~/lib/pricing.config";
-import { parseMeshFile, sampleModels, toBinaryStl, type ParsedMesh } from "~/lib/mesh";
+import { MeshParseError, parseMeshFile, sampleModels, toBinaryStl, type ParsedMesh } from "~/lib/mesh";
+import { dec, durationText, failureText, gramsText, kr, methodText, type MessageKey } from "~/lib/i18n";
+import { LanguageSwitcher, useLanguage } from "~/components/language";
 
 export const Route = createFileRoute("/")({
   component: Home,
@@ -16,20 +18,9 @@ const MAX_BYTES = 100 * 1024 * 1024;
 const MIN_SCALE = 25;
 const MAX_SCALE = 300;
 
-/** Swedish decimal comma everywhere a number is shown. */
-const dec = (value: number, digits = 1) => value.toFixed(digits).replace(".", ",");
-const kr = (value: number) => `${dec(value, 2)} kr`;
-const grams = (value: number) => `${dec(value)} g`;
-const mm = (value: number) => dec(value);
-
-function duration(seconds: number) {
-  if (seconds < 60) return `${Math.round(seconds)} s`;
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min`;
-  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
-}
 
 function Home() {
+  const { lang, t } = useLanguage();
   const [mesh, setMesh] = useState<ParsedMesh | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
   // No prices are shown until the live file (or a fresh cache of it) has
@@ -41,7 +32,7 @@ function Home() {
   const [scaleText, setScaleText] = useState<string | null>(null);
   const [loadingQuote, setLoadingQuote] = useState(false);
   const [parsing, setParsing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<MessageKey | null>(null);
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   /** Identifies the newest quote request, so a slow slice cannot overwrite a newer one. */
@@ -83,7 +74,7 @@ function Home() {
         // fall back on: this is the whole slicer.
         let estimateReason: string | null = null;
         try {
-          const { sliceInBrowser, sliceFailureText } = await import("~/lib/slicer.browser");
+          const { sliceInBrowser } = await import("~/lib/slicer.browser");
           const outcome = await sliceInBrowser(stl, settings, chosenMaterial);
           if (token !== sliceToken.current) return;
           if (outcome.slice) {
@@ -98,9 +89,12 @@ function Home() {
             );
             return;
           }
-          if (outcome.failure) estimateReason = sliceFailureText(outcome.failure);
+          if (outcome.failure)
+            estimateReason = outcome.failure.detail
+              ? `${outcome.failure.reason}:${outcome.failure.detail}`
+              : outcome.failure.reason;
         } catch {
-          estimateReason = "the slicer could not start in this browser";
+          estimateReason = "unavailable";
         }
         if (token !== sliceToken.current) return;
 
@@ -151,11 +145,11 @@ function Home() {
       if (!file) return;
       const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
       if (!ACCEPTED.includes(ext)) {
-        setError("That file type isn't supported — upload an STL, OBJ or 3MF.");
+        setError("error.fileType");
         return;
       }
       if (file.size > MAX_BYTES) {
-        setError("That file is larger than 100 MB.");
+        setError("error.fileTooLarge");
         return;
       }
       setParsing(true);
@@ -166,7 +160,7 @@ function Home() {
         await new Promise((resolve) => setTimeout(resolve, 0));
         showModel(parseMeshFile(file.name, buffer));
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Could not read that file.");
+        setError(err instanceof MeshParseError ? (`meshError.${err.code}` as MessageKey) : "error.readFile");
       } finally {
         setParsing(false);
       }
@@ -204,16 +198,17 @@ function Home() {
             <p className="text-[15px] font-semibold tracking-tight text-white">
               notydesign<span className="text-zinc-500"> / print lab</span>
             </p>
-            <p className="mt-1 text-[11px] uppercase tracking-[0.18em] text-zinc-500">3D print quoting</p>
+            <p className="mt-1 text-[11px] uppercase tracking-[0.18em] text-zinc-500">{t("header.tagline")}</p>
           </div>
         </div>
-        <div className="flex items-center gap-4">
-          <p className="hidden text-xs text-zinc-500 sm:block">Instant estimate · no account needed</p>
+        <div className="flex items-center gap-3 sm:gap-4">
+          <LanguageSwitcher />
+          <p className="hidden text-xs text-zinc-500 sm:block">{t("header.instant")}</p>
           <Link
             to="/settings"
             className="rounded-full border border-white/15 px-3.5 py-1.5 text-xs text-zinc-300 transition hover:bg-white/10"
           >
-            Settings
+            {t("header.settings")}
           </Link>
         </div>
       </header>
@@ -254,12 +249,12 @@ function Home() {
                 <CubeIcon />
                 <div>
                   <p className="text-base font-medium text-white">
-                    {parsing ? "Reading your model…" : "Drop your model here"}
+                    {parsing ? t("drop.reading") : t("drop.title")}
                   </p>
-                  <p className="mt-1 text-sm text-zinc-400">STL, OBJ or 3MF · up to 100 MB</p>
+                  <p className="mt-1 text-sm text-zinc-400">{t("drop.hint")}</p>
                 </div>
                 <span className="rounded-full border border-white/15 bg-white/5 px-4 py-1.5 text-xs font-medium text-zinc-200">
-                  Choose a file
+                  {t("drop.choose")}
                 </span>
               </label>
             </div>
@@ -272,15 +267,15 @@ function Home() {
                 <span className="max-w-[22rem] truncate font-medium text-zinc-200">{mesh.name}</span>
                 <span className="text-zinc-600">·</span>
                 <span>
-                  {mm(dims.widthMm)} × {mm(dims.depthMm)} × {mm(dims.heightMm)} mm
+                  {dec(lang, dims.widthMm)} × {dec(lang, dims.depthMm)} × {dec(lang, dims.heightMm)} mm
                 </span>
                 <span className="text-zinc-600">·</span>
-                <span>{dec((mesh.metrics.volumeMm3 * scaleFactor ** 3) / 1000)} cm³</span>
+                <span>{dec(lang, (mesh.metrics.volumeMm3 * scaleFactor ** 3) / 1000)} cm³</span>
                 {tooLargeForBed && (
                   <>
                     <span className="text-zinc-600">·</span>
                     <span className="text-amber-300">
-                      larger than the {bed?.xMm} × {bed?.yMm} × {bed?.zMm} mm build volume
+                      {t("model.tooLarge", { x: bed?.xMm ?? 0, y: bed?.yMm ?? 0, z: bed?.zMm ?? 0 })}
                     </span>
                   </>
                 )}
@@ -291,9 +286,9 @@ function Home() {
                 htmlFor="model-upload"
                 className="cursor-pointer rounded-full border border-white/15 bg-white/10 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-white/15"
               >
-                {mesh ? "Upload another" : "Upload a model"}
+                {mesh ? t("model.uploadAnother") : t("model.upload")}
               </label>
-              <span className="text-[11px] uppercase tracking-[0.14em] text-zinc-500">Samples</span>
+              <span className="text-[11px] uppercase tracking-[0.14em] text-zinc-500">{t("model.samples")}</span>
               {samples.map((sample) => {
                 const active = mesh?.name === sample.mesh.name;
                 return (
@@ -307,7 +302,7 @@ function Home() {
                         : "border-white/10 bg-white/[0.04] text-zinc-300 hover:border-white/25 hover:text-white"
                     }`}
                   >
-                    {sample.name}
+                    {t(`sample.${sample.id}` as MessageKey)}
                   </button>
                 );
               })}
@@ -333,7 +328,7 @@ function Home() {
         {/* Material, scale and quote */}
         <aside className="flex min-h-0 flex-col border-t border-white/5 bg-[#0c0e11] lg:h-full lg:border-l lg:border-t-0 lg:overflow-y-auto">
           <div className="flex items-center justify-between px-6 pt-6">
-            <h2 className="text-sm font-semibold tracking-tight text-white">Instant quote</h2>
+            <h2 className="text-sm font-semibold tracking-tight text-white">{t("quote.title")}</h2>
             <span
               className={`rounded-full border px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.14em] ${
                 loadingQuote
@@ -346,28 +341,28 @@ function Home() {
               }`}
             >
               {loadingQuote
-                ? "Slicing…"
+                ? t("badge.slicing")
                 : quote?.method === "slicer"
-                  ? "Sliced"
+                  ? t("badge.sliced")
                   : quote?.method === "estimate"
-                    ? "Estimate"
+                    ? t("badge.estimate")
                     : mesh
-                      ? "No quote yet"
-                      : "No model yet"}
+                      ? t("badge.noQuote")
+                      : t("badge.noModel")}
             </span>
           </div>
 
           {error && (
             <p className="mx-6 mt-4 rounded-lg border border-rose-400/25 bg-rose-500/10 px-3 py-2 text-xs leading-relaxed text-rose-200">
-              {error}
+              {t(error)}
             </p>
           )}
 
           {/* Material picker — name and price per kg only */}
           <div className="mt-5 px-6">
-            <p className="text-[11px] uppercase tracking-[0.16em] text-zinc-500">Material</p>
+            <p className="text-[11px] uppercase tracking-[0.16em] text-zinc-500">{t("material.title")}</p>
             <div className="mt-2 flex flex-col gap-1.5">
-              {!settings && <p className="text-xs text-zinc-500">Loading prices…</p>}
+              {!settings && <p className="text-xs text-zinc-500">{t("prices.loading")}</p>}
               {materials.map((material) => {
                 const active = material.id === materialId;
                 return (
@@ -394,7 +389,7 @@ function Home() {
           {/* Scale */}
           <div className="mt-5 px-6">
             <div className="flex items-baseline justify-between">
-              <p className="text-[11px] uppercase tracking-[0.16em] text-zinc-500">Scale</p>
+              <p className="text-[11px] uppercase tracking-[0.16em] text-zinc-500">{t("scale.title")}</p>
               <p className="text-xs tabular-nums text-zinc-300">{scalePercent} %</p>
             </div>
             <input
@@ -408,7 +403,7 @@ function Home() {
                 setScalePercent(Number(event.target.value));
               }}
               className="mt-2 w-full accent-white"
-              aria-label="Model scale in percent"
+              aria-label={t("scale.ariaSlider")}
             />
             <div className="mt-2 flex items-center gap-2">
               <input
@@ -421,54 +416,54 @@ function Home() {
                   if (event.key === "Enter") event.currentTarget.blur();
                 }}
                 className="w-20 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-sm tabular-nums text-zinc-100 outline-none focus:border-white/30"
-                aria-label="Model scale percent"
+                aria-label={t("scale.ariaField")}
               />
               <span className="text-[11px] text-zinc-500">
-                {mesh ? `${mm(dims.widthMm)} × ${mm(dims.depthMm)} × ${mm(dims.heightMm)} mm` : "no model yet"}
+                {mesh ? `${dec(lang, dims.widthMm)} × ${dec(lang, dims.depthMm)} × ${dec(lang, dims.heightMm)} mm` : t("scale.noModel")}
               </span>
             </div>
           </div>
 
           <div className="mt-6 px-6">
-            <p className="text-[11px] uppercase tracking-[0.16em] text-zinc-500">Filament</p>
+            <p className="text-[11px] uppercase tracking-[0.16em] text-zinc-500">{t("filament.title")}</p>
             <p className={`mt-1 text-3xl font-semibold tracking-tight ${loadingQuote ? "text-zinc-600" : "text-white"}`}>
-              {quote ? grams(quote.filamentGrams) : mesh ? "…" : "—"}
+              {quote ? gramsText(lang, quote.filamentGrams) : mesh ? "…" : "—"}
             </p>
             <p className="mt-1 text-xs text-zinc-500">
               {quote
-                ? `${quote.material.name} · ${quote.material.pricePerKg} kr/kg · ${dec(quote.filamentMetres)} m of filament`
+                ? `${quote.material.name} · ${quote.material.pricePerKg} kr/kg · ${t("filament.metres", { metres: dec(lang, quote.filamentMetres) })}`
                 : chosenMaterial
                   ? `${chosenMaterial.name} · ${chosenMaterial.pricePerKg} kr/kg`
                   : settings
                     ? "—"
-                    : "Loading prices…"}
+                    : t("prices.loading")}
             </p>
           </div>
 
           <div className="mt-5 px-6">
             <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3">
-              <p className="text-[10px] uppercase tracking-[0.14em] text-zinc-500">Print time</p>
-              <p className="mt-1 text-sm font-medium text-zinc-100">{quote ? duration(quote.printSeconds) : "—"}</p>
-              <p className="mt-1 text-[11px] text-zinc-500">{quote ? quote.methodLabel : "—"}</p>
+              <p className="text-[10px] uppercase tracking-[0.14em] text-zinc-500">{t("printTime.title")}</p>
+              <p className="mt-1 text-sm font-medium text-zinc-100">{quote ? durationText(quote.printSeconds) : "—"}</p>
+              <p className="mt-1 text-[11px] text-zinc-500">{quote ? methodText(lang, quote) : "—"}</p>
             </div>
           </div>
 
           <div className={`mt-6 border-t border-white/5 px-6 pt-5 transition-opacity ${loadingQuote ? "opacity-50" : ""}`}>
             <Line
-              label="Material"
-              hint={quote ? `${grams(quote.filamentGrams)} ${quote.material.name}` : chosenMaterial?.name ?? ""}
-              value={breakdown ? kr(breakdown.materialSEK) : "—"}
+              label={t("line.material")}
+              hint={quote ? `${gramsText(lang, quote.filamentGrams)} ${quote.material.name}` : chosenMaterial?.name ?? ""}
+              value={breakdown ? kr(lang, breakdown.materialSEK) : "—"}
             />
             <Line
-              label="Machine time"
-              hint={quote ? duration(quote.printSeconds) : ""}
-              value={breakdown ? kr(breakdown.machineSEK) : "—"}
+              label={t("line.machineTime")}
+              hint={quote ? durationText(quote.printSeconds) : ""}
+              value={breakdown ? kr(lang, breakdown.machineSEK) : "—"}
             />
 
             <div className="mt-4 flex items-baseline justify-between border-t border-white/10 pt-4">
-              <span className="text-sm text-zinc-400">Total</span>
+              <span className="text-sm text-zinc-400">{t("line.total")}</span>
               <span className="text-2xl font-semibold tracking-tight text-white">
-                {breakdown ? kr(breakdown.totalSEK) : "—"}
+                {breakdown ? kr(lang, breakdown.totalSEK) : "—"}
               </span>
             </div>
           </div>
@@ -480,12 +475,12 @@ function Home() {
           <div className="mt-auto px-6 pb-6 pt-6">
             <p className="text-[11px] leading-relaxed text-zinc-500">
               {loadingQuote
-                ? "Slicing in your browser — the quote updates when it finishes, and the request form unlocks then."
+                ? t("footer.slicing")
                 : quote?.method === "slicer"
-                  ? "Sliced in your browser with the OrcaSlicer engine and this site's print settings — the grams and the print time come from the slice itself. Your model never left this page. Final price is confirmed when the order is placed."
+                  ? t("footer.sliced")
                   : quote?.method === "estimate"
-                    ? `Estimated from your model's geometry, its size and the material you picked, because ${quote.methodLabel.replace("Geometry estimate — ", "")}. Final price is confirmed after slicing.`
-                    : "Upload a model or pick a sample to get an instant quote. Slicing happens in your browser — your model never leaves this page."}
+                    ? t("footer.estimate", { reason: failureText(lang, quote.estimateReason) })
+                    : t("footer.empty")}
             </p>
           </div>
         </aside>

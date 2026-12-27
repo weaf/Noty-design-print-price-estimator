@@ -5,6 +5,8 @@ import { sampleModels, toBinaryStl } from "~/lib/mesh";
 import type { BrowserSlice } from "~/lib/slicer.browser";
 import { cachedPrices, loadPrices, pricesFetchedAt } from "~/lib/prices";
 import { PRICES_CACHE_MINUTES, normaliseSettings, type Settings } from "~/lib/pricing.config";
+import { dec, durationText, failureText, gramsText, kr, methodText, type MessageKey } from "~/lib/i18n";
+import { LanguageSwitcher, useLanguage } from "~/components/language";
 
 export const Route = createFileRoute("/settings")({
   component: SettingsPage,
@@ -13,21 +15,9 @@ export const Route = createFileRoute("/settings")({
 /** Wait this long after the last keystroke before slicing the sample again. */
 const SLICE_DEBOUNCE_MS = 600;
 
-/** Swedish decimal comma everywhere a number is shown. */
-const dec = (value: number, digits = 1) => value.toFixed(digits).replace(".", ",");
-const kr = (value: number) => `${dec(value, 2)} kr`;
-const grams = (value: number) => `${dec(value)} g`;
-
-function duration(seconds: number) {
-  if (seconds < 60) return `${Math.round(seconds)} s`;
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min`;
-  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
-}
-
 type Field = {
   path: string;
-  label: string;
+  labelKey: MessageKey;
   unit?: string;
   step?: number;
   min?: number;
@@ -35,17 +25,17 @@ type Field = {
 };
 
 const PRINT_FIELDS: Field[] = [
-  { path: "print.infillPercent", label: "Infill", unit: "%", step: 1, min: 0, max: 100 },
-  { path: "print.wallCount", label: "Walls", step: 1, min: 1, max: 20 },
-  { path: "machine.layerHeightMm", label: "Layer height", unit: "mm", step: 0.01, min: 0.02, max: 2 },
-  { path: "print.extrusionWidthMm", label: "Extrusion width", unit: "mm", step: 0.01, min: 0.1, max: 2 },
-  { path: "machine.printSpeedMmS", label: "Print speed", unit: "mm/s", step: 1, min: 1, max: 1000 },
-  { path: "machine.firstLayerSpeedMmS", label: "First layer speed", unit: "mm/s", step: 1, min: 0.1, max: 1000 },
-  { path: "machine.travelSpeedMmS", label: "Travel speed", unit: "mm/s", step: 1, min: 1, max: 1000 },
-  { path: "print.supportOverhangDeg", label: "Support overhang", unit: "°", step: 1, min: 0, max: 90 },
-  { path: "buildVolume.xMm", label: "Build volume X", unit: "mm", step: 1, min: 10, max: 2000 },
-  { path: "buildVolume.yMm", label: "Build volume Y", unit: "mm", step: 1, min: 10, max: 2000 },
-  { path: "buildVolume.zMm", label: "Build volume Z", unit: "mm", step: 1, min: 10, max: 2000 },
+  { path: "print.infillPercent", labelKey: "field.infill", unit: "%", step: 1, min: 0, max: 100 },
+  { path: "print.wallCount", labelKey: "field.walls", step: 1, min: 1, max: 20 },
+  { path: "machine.layerHeightMm", labelKey: "field.layerHeight", unit: "mm", step: 0.01, min: 0.02, max: 2 },
+  { path: "print.extrusionWidthMm", labelKey: "field.extrusionWidth", unit: "mm", step: 0.01, min: 0.1, max: 2 },
+  { path: "machine.printSpeedMmS", labelKey: "field.printSpeed", unit: "mm/s", step: 1, min: 1, max: 1000 },
+  { path: "machine.firstLayerSpeedMmS", labelKey: "field.firstLayerSpeed", unit: "mm/s", step: 1, min: 0.1, max: 1000 },
+  { path: "machine.travelSpeedMmS", labelKey: "field.travelSpeed", unit: "mm/s", step: 1, min: 1, max: 1000 },
+  { path: "print.supportOverhangDeg", labelKey: "field.supportOverhang", unit: "°", step: 1, min: 0, max: 90 },
+  { path: "buildVolume.xMm", labelKey: "field.buildVolumeX", unit: "mm", step: 1, min: 10, max: 2000 },
+  { path: "buildVolume.yMm", labelKey: "field.buildVolumeY", unit: "mm", step: 1, min: 10, max: 2000 },
+  { path: "buildVolume.zMm", labelKey: "field.buildVolumeZ", unit: "mm", step: 1, min: 10, max: 2000 },
 ];
 
 function readNumber(source: Settings, path: string): number {
@@ -65,6 +55,7 @@ function writeValue(source: Settings, path: string, value: unknown): Settings {
 }
 
 function SettingsPage() {
+  const { lang, t } = useLanguage();
   /** What the live site is using: the published prices.json. Null until it
    * (or a fresh cache of it) has loaded — defaults are never shown as live. */
   const [live, setLive] = useState<Settings | null>(() => cachedPrices());
@@ -134,12 +125,15 @@ function SettingsPage() {
         let result: BrowserSlice | null = null;
         let failure: string | null = null;
         try {
-          const { sliceInBrowser, sliceFailureText } = await import("~/lib/slicer.browser");
+          const { sliceInBrowser } = await import("~/lib/slicer.browser");
           const outcome = await sliceInBrowser(stl, draftRef.current as Settings, materialId);
           result = outcome.slice;
-          if (outcome.failure) failure = sliceFailureText(outcome.failure);
+          if (outcome.failure)
+            failure = outcome.failure.detail
+              ? `${outcome.failure.reason}:${outcome.failure.detail}`
+              : outcome.failure.reason;
         } catch {
-          failure = "the slicer could not start in this browser";
+          failure = "unavailable";
         }
         if (token !== sliceToken.current) return;
         slicedKey.current = sliceKey;
@@ -186,45 +180,42 @@ function SettingsPage() {
               <p className="text-[15px] font-semibold tracking-tight text-white">
                 notydesign<span className="text-zinc-500"> / print lab</span>
               </p>
-              <p className="mt-1 text-[11px] uppercase tracking-[0.18em] text-zinc-500">Settings</p>
+              <p className="mt-1 text-[11px] uppercase tracking-[0.18em] text-zinc-500">{t("header.settingsTagline")}</p>
             </div>
           </div>
           <div className="flex items-center gap-3">
+            <LanguageSwitcher />
             <button
               type="button"
               onClick={() => live && setDraft(structuredClone(live))}
               disabled={!edited}
               className="rounded-full border border-white/15 px-3.5 py-1.5 text-xs text-zinc-300 transition hover:bg-white/10 disabled:opacity-40"
             >
-              Reset to live values
+              {t("settings.reset")}
             </button>
             <Link
               to="/"
               className="rounded-full bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-900 transition hover:bg-zinc-200"
             >
-              Open the quote tool
+              {t("settings.openTool")}
             </Link>
           </div>
         </header>
 
         <p className="mt-6 max-w-3xl text-sm leading-relaxed text-zinc-400">
-          The print settings the model is sliced with — infill, walls, layer height, supports, speeds and build volume. Play
-          with the numbers and the sample quote on the right updates as you type. Nothing here is saved: materials, prices
-          and these settings go live only when{" "}
-          <code className="rounded bg-white/10 px-1 py-0.5 text-[12px] text-zinc-200">prices.json</code> is edited by hand in
-          the repository.
+          {t("settings.intro", { file: "prices.json" })}
         </p>
 
         {!draft ? (
-          <p className="mt-8 text-sm text-zinc-400">Loading live values…</p>
+          <p className="mt-8 text-sm text-zinc-400">{t("settings.loadingLive")}</p>
         ) : (
         <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
           <div className="flex flex-col gap-6">
             {/* Printing */}
             <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
-              <h2 className="text-sm font-semibold text-white">Printing</h2>
+              <h2 className="text-sm font-semibold text-white">{t("settings.printing")}</h2>
               <p className="mt-1 text-[11px] text-zinc-500">
-                These are written over the slicer preset, so the print time on a quote is the time these settings really take.
+                {t("settings.printingHint")}
               </p>
               <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {PRINT_FIELDS.map((field) => (
@@ -237,7 +228,7 @@ function SettingsPage() {
                     onChange={(event) => setDraft(writeValue(draft, "print.supports", event.target.checked))}
                     className="h-4 w-4 accent-white"
                   />
-                  <span className="text-[11px] uppercase tracking-[0.12em] text-zinc-400">Supports</span>
+                  <span className="text-[11px] uppercase tracking-[0.12em] text-zinc-400">{t("settings.supports")}</span>
                 </label>
               </div>
             </section>
@@ -247,12 +238,12 @@ function SettingsPage() {
           <aside className="lg:sticky lg:top-10 lg:self-start">
             <div className="rounded-2xl border border-white/10 bg-[#0c0e11] p-5">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-white">Live sample quote</h2>
+                <h2 className="text-sm font-semibold text-white">{t("sampleQuote.title")}</h2>
                 <div className="flex items-center gap-1.5">
                   {slicing && (
                     <span className="flex items-center gap-1.5 rounded-full border border-sky-400/30 bg-sky-400/10 px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.14em] text-sky-300">
                       <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-300" />
-                      Slicing…
+                      {t("sampleQuote.slicing")}
                     </span>
                   )}
                   <span
@@ -262,39 +253,39 @@ function SettingsPage() {
                         : "border-emerald-400/25 bg-emerald-400/10 text-emerald-300"
                     }`}
                   >
-                    {loaded ? (edited ? "Edited" : "Live") : "Loading"}
+                    {loaded ? (edited ? t("sampleQuote.edited") : t("sampleQuote.live")) : t("sampleQuote.loading")}
                   </span>
                 </div>
               </div>
               <p className="mt-1 text-[11px] text-zinc-500">
-                {sample?.name} · {sample?.note} · 100 % · {quote?.material.name ?? draft.materials[0]?.name}
+                {sample ? t(`sample.${sample.id}` as MessageKey) : ""} · {sample?.note} · 100 % · {quote?.material.name ?? draft.materials[0]?.name}
               </p>
 
               <div className={`mt-4 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3 transition-opacity ${slicing ? "opacity-50" : ""}`}>
-                <p className="text-[10px] uppercase tracking-[0.14em] text-zinc-500">Filament</p>
+                <p className="text-[10px] uppercase tracking-[0.14em] text-zinc-500">{t("filament.title")}</p>
                 <p className="mt-1 text-2xl font-semibold tracking-tight text-white">
-                  {quote ? grams(quote.filamentGrams) : slicing ? "…" : "—"}
+                  {quote ? gramsText(lang, quote.filamentGrams) : slicing ? "…" : "—"}
                 </p>
                 <p className="mt-1 text-[11px] text-zinc-500">
-                  {quote ? `${dec(quote.filamentMetres)} m · ${quote.material.pricePerKg} kr/kg` : "—"}
+                  {quote ? `${dec(lang, quote.filamentMetres)} m · ${quote.material.pricePerKg} kr/kg` : "—"}
                 </p>
               </div>
 
               <div className={`mt-3 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3 transition-opacity ${slicing ? "opacity-50" : ""}`}>
-                <p className="text-[10px] uppercase tracking-[0.14em] text-zinc-500">Print time</p>
-                <p className="mt-1 text-sm font-medium text-zinc-100">{quote ? duration(quote.printSeconds) : "—"}</p>
+                <p className="text-[10px] uppercase tracking-[0.14em] text-zinc-500">{t("printTime.title")}</p>
+                <p className="mt-1 text-sm font-medium text-zinc-100">{quote ? durationText(quote.printSeconds) : "—"}</p>
                 <p className="mt-1 text-[11px] text-zinc-500">
-                  {slicing ? "slicing the sample…" : quote ? quote.methodLabel : "—"}
+                  {slicing ? t("sampleQuote.slicingSample") : quote ? methodText(lang, quote) : "—"}
                 </p>
               </div>
 
               <div className="mt-4">
-                <Line label="Material" value={quote ? kr(quote.breakdown.materialSEK) : "—"} />
-                <Line label="Machine time" value={quote ? kr(quote.breakdown.machineSEK) : "—"} />
+                <Line label={t("line.material")} value={quote ? kr(lang, quote.breakdown.materialSEK) : "—"} />
+                <Line label={t("line.machineTime")} value={quote ? kr(lang, quote.breakdown.machineSEK) : "—"} />
                 <div className="mt-3 flex items-baseline justify-between border-t border-white/10 pt-3">
-                  <span className="text-sm text-zinc-400">Total</span>
+                  <span className="text-sm text-zinc-400">{t("line.total")}</span>
                   <span className="text-2xl font-semibold tracking-tight text-white">
-                    {quote ? kr(quote.breakdown.totalSEK) : "—"}
+                    {quote ? kr(lang, quote.breakdown.totalSEK) : "—"}
                   </span>
                 </div>
               </div>
@@ -302,16 +293,20 @@ function SettingsPage() {
               <p className="mt-4 text-[11px] leading-relaxed text-zinc-500">
                 {slicing
                   ? sliceResolved
-                    ? "Slicing the sample in your browser with these settings — the numbers above are the previous slice and update the moment it finishes."
-                    : "Slicing the sample in your browser with these settings…"
+                    ? t("sampleQuote.footerSlicingStale")
+                    : t("sampleQuote.footerSlicing")
                   : slicedMethod
-                    ? "Sliced in your browser with the OrcaSlicer engine and exactly these settings. Same model, same scale, same engine as the quote tool, so these grams and this print time are what a customer sees."
-                    : `This is the labelled geometry estimate, because ${sliceFailure ?? "the slicer did not produce numbers"}. A customer whose browser slices gets the real sliced numbers.`}
+                    ? t("sampleQuote.footerSliced")
+                    : t("sampleQuote.footerEstimate", { reason: failureText(lang, sliceFailure) })}
               </p>
               {loaded && (
                 <p className="mt-2 text-[11px] text-zinc-600">
-                  Live values loaded{fetchedAt ? ` ${new Date(fetchedAt).toLocaleTimeString("sv-SE")}` : ""} · cached for{" "}
-                  {PRICES_CACHE_MINUTES} min
+                  {t("sampleQuote.loaded", {
+                    time: fetchedAt
+                      ? ` ${new Date(fetchedAt).toLocaleTimeString(lang === "sv" ? "sv-SE" : "en-GB")}`
+                      : "",
+                    minutes: PRICES_CACHE_MINUTES,
+                  })}
                 </p>
               )}
             </div>
@@ -335,9 +330,11 @@ function NumberField({
   field: Field;
   onChange: (next: Settings) => void;
 }) {
+  const { t } = useLanguage();
   const value = readNumber(draft, field.path);
+  const label = t(field.labelKey);
   return (
-    <Field label={field.unit ? `${field.label} (${field.unit})` : field.label}>
+    <Field label={field.unit ? `${label} (${field.unit})` : label}>
       <input
         type="number"
         step={field.step ?? 1}

@@ -28,6 +28,10 @@ export type Quote = {
   method: QuoteMethod;
   /** Short label for the quote card, e.g. "CuraEngine 5.14 slice". */
   methodLabel: string;
+  /** Slicer name when method is "slicer", for the localised label. */
+  slicerName: string | null;
+  /** Failure reason code when method is "estimate", for the localised label. */
+  estimateReason: string | null;
   dimensionsMm: { widthMm: number; depthMm: number; heightMm: number };
   filamentGrams: number;
   filamentMetres: number;
@@ -143,6 +147,8 @@ export function buildQuote(input: QuoteInput): Quote {
     material: { id: material.id, name: material.name, pricePerKg: material.pricePerKg },
     scalePercent,
     method: sliced ? "slicer" : "estimate",
+    slicerName: sliced ? sliced.slicer : null,
+    estimateReason: sliced ? null : (input.estimateReason ?? null),
     methodLabel: sliced
       ? `${sliced.slicer} slice`
       : input.estimateReason

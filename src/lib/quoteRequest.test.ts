@@ -40,7 +40,7 @@ describe("quote request mailto", () => {
     expect(params.get("cc")).toBe("tonyjadi@muse.ai");
     expect(params.get("subject")).toBe(quoteRequestSubject(input));
     expect(params.get("body")).toBe(quoteRequestBody(input));
-    expect(params.get("body")).toContain("Price shown on the site: 18,53 kr");
+    expect(params.get("body")).toContain("Price shown on the site: 18.53 kr");
     expect(params.get("body")).not.toContain("minimum");
   });
 });

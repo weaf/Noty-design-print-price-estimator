@@ -10,7 +10,15 @@ export type ParsedMesh = {
   dims: [number, number, number];
 };
 
-export class MeshParseError extends Error {}
+/** Parse failure with a stable code, so the UI can show it in the visitor's language. */
+export class MeshParseError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 
 const num = (s: string | null | undefined, fallback = 0) => {
   const n = Number(s);
@@ -21,7 +29,7 @@ const num = (s: string | null | undefined, fallback = 0) => {
 
 export function computeMetrics(positions: Float32Array): MeshMetrics {
   const triangleCount = Math.floor(positions.length / 9);
-  if (triangleCount === 0) throw new MeshParseError("That file contains no triangles.");
+  if (triangleCount === 0) throw new MeshParseError("noTriangles", "That file contains no triangles.");
 
   let minX = Infinity, minY = Infinity, minZ = Infinity;
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
@@ -35,7 +43,7 @@ export function computeMetrics(positions: Float32Array): MeshMetrics {
     if (z < minZ) minZ = z;
     if (z > maxZ) maxZ = z;
   }
-  if (!Number.isFinite(minX)) throw new MeshParseError("The model has no valid coordinates.");
+  if (!Number.isFinite(minX)) throw new MeshParseError("noCoordinates", "The model has no valid coordinates.");
 
   // Reference point keeps the signed-volume sum numerically stable far from origin.
   const rx = (minX + maxX) / 2, ry = (minY + maxY) / 2, rz = (minZ + maxZ) / 2;
@@ -115,7 +123,7 @@ function parseAsciiStl(text: string): Float32Array {
   while ((m = re.exec(text)) !== null) {
     values.push(Number(m[1]), Number(m[2]), Number(m[3]));
   }
-  if (values.length < 9) throw new MeshParseError("Could not read any triangles from that STL.");
+  if (values.length < 9) throw new MeshParseError("stlNoTriangles", "Could not read any triangles from that STL.");
   return new Float32Array(values.slice(0, Math.floor(values.length / 9) * 9));
 }
 
@@ -128,7 +136,7 @@ function parseStl(buffer: ArrayBuffer): Float32Array {
   const text = new TextDecoder().decode(buffer);
   if (/vertex/i.test(text)) return parseAsciiStl(text);
   if (buffer.byteLength >= 84) return parseBinaryStl(buffer);
-  throw new MeshParseError("That STL file looks empty or damaged.");
+  throw new MeshParseError("stlDamaged", "That STL file looks empty or damaged.");
 }
 
 /* -------------------------------------------------------------------- OBJ */
@@ -163,7 +171,7 @@ function parseObj(text: string): Float32Array {
       }
     }
   }
-  if (out.length < 9) throw new MeshParseError("Could not read any faces from that OBJ.");
+  if (out.length < 9) throw new MeshParseError("objNoFaces", "Could not read any faces from that OBJ.");
   return new Float32Array(out);
 }
 
@@ -205,15 +213,15 @@ function unitScale(unit: string | null): number {
 }
 
 function parse3mf(buffer: ArrayBuffer): Float32Array {
-  if (typeof DOMParser === "undefined") throw new MeshParseError("3MF needs a browser to read.");
+  if (typeof DOMParser === "undefined") throw new MeshParseError("threeMfNeedsBrowser", "3MF needs a browser to read.");
   const files = unzipSync(new Uint8Array(buffer));
   const modelName = Object.keys(files).find((k) => k.toLowerCase().endsWith(".model"));
-  if (!modelName) throw new MeshParseError("That 3MF has no model inside it.");
+  if (!modelName) throw new MeshParseError("threeMfNoModel", "That 3MF has no model inside it.");
 
   const xml = new DOMParser().parseFromString(strFromU8(files[modelName]), "application/xml");
   const root = xml.documentElement;
   if (!root || root.getElementsByTagName("parsererror").length > 0) {
-    throw new MeshParseError("That 3MF model file could not be read.");
+    throw new MeshParseError("threeMfUnreadable", "That 3MF model file could not be read.");
   }
 
   const objects = new Map<string, Element>();
@@ -265,7 +273,7 @@ function parse3mf(buffer: ArrayBuffer): Float32Array {
     for (const obj of objects.values()) emit(obj, scaleMat, 0);
   }
 
-  if (out.length < 9) throw new MeshParseError("That 3MF model has no printable geometry.");
+  if (out.length < 9) throw new MeshParseError("threeMfNoGeometry", "That 3MF model has no printable geometry.");
   return new Float32Array(out);
 }
 
@@ -278,7 +286,7 @@ export function parseMeshFile(fileName: string, buffer: ArrayBuffer): ParsedMesh
     case "stl": positions = parseStl(buffer); break;
     case "obj": positions = parseObj(new TextDecoder().decode(buffer)); break;
     case "3mf": positions = parse3mf(buffer); break;
-    default: throw new MeshParseError("Upload an STL, OBJ or 3MF file.");
+    default: throw new MeshParseError("unsupported", "Upload an STL, OBJ or 3MF file.");
   }
   const metrics = computeMetrics(positions);
   return {
