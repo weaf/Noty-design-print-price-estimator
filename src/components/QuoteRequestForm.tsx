@@ -15,7 +15,16 @@ import {
  * model file and press send. The details are always shown underneath as a
  * fallback with a copy button, and the wording never says the request arrived.
  */
-export function QuoteRequestForm({ modelName, quote }: { modelName: string; quote: Quote }) {
+export function QuoteRequestForm({
+  modelName,
+  quote,
+  updating = false,
+}: {
+  modelName: string;
+  quote: Quote;
+  /** A re-slice is running: the quote on screen is stale, so lock the form. */
+  updating?: boolean;
+}) {
   const [customerName, setCustomerName] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
   const [message, setMessage] = useState("");
@@ -92,11 +101,13 @@ export function QuoteRequestForm({ modelName, quote }: { modelName: string; quot
     <div className="mt-6 border-t border-white/5 px-6 pt-5">
       <p className="text-[11px] uppercase tracking-[0.16em] text-zinc-500">Request this print</p>
       <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-500">
-        This opens your own email app with the quote filled in. Attach the model file there and press send — the
-        request only reaches us when you send it.
+        {updating
+          ? "Updating the quote — the form unlocks when slicing finishes, so a request can never carry stale numbers."
+          : "This opens your own email app with the quote filled in. Attach the model file there and press send — the request only reaches us when you send it."}
       </p>
 
       <form className="mt-3 flex flex-col gap-2" onSubmit={submit}>
+        <fieldset disabled={updating} className="flex flex-col gap-2 disabled:opacity-50">
         <input
           type="text"
           value={customerName}
@@ -130,8 +141,9 @@ export function QuoteRequestForm({ modelName, quote }: { modelName: string; quot
           type="submit"
           className="mt-1 rounded-full bg-white px-4 py-2 text-sm font-medium text-zinc-900 transition hover:bg-zinc-200"
         >
-          Open email with this quote
+          {updating ? "Updating quote…" : "Open email with this quote"}
         </button>
+        </fieldset>
       </form>
 
       {opened && (
@@ -144,6 +156,7 @@ export function QuoteRequestForm({ modelName, quote }: { modelName: string; quot
           </p>
           <button
             type="button"
+            disabled={updating}
             onClick={() => void copy()}
             className="mt-2 rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium text-zinc-100 transition hover:bg-white/10"
           >

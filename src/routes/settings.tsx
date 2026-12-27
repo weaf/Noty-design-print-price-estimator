@@ -3,13 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { buildQuote } from "~/lib/estimate";
 import { sampleModels, toBinaryStl } from "~/lib/mesh";
 import type { BrowserSlice } from "~/lib/slicer.browser";
-import { loadPrices, pricesFetchedAt } from "~/lib/prices";
-import {
-  PRICES_CACHE_MINUTES,
-  defaultSettings,
-  normaliseSettings,
-  type Settings,
-} from "~/lib/pricing.config";
+import { cachedPrices, loadPrices, pricesFetchedAt } from "~/lib/prices";
+import { PRICES_CACHE_MINUTES, normaliseSettings, type Settings } from "~/lib/pricing.config";
 
 export const Route = createFileRoute("/settings")({
   component: SettingsPage,
@@ -18,8 +13,10 @@ export const Route = createFileRoute("/settings")({
 /** Wait this long after the last keystroke before slicing the sample again. */
 const SLICE_DEBOUNCE_MS = 600;
 
-const kr = (value: number) => `${value.toFixed(2).replace(".", ",")} kr`;
-const grams = (value: number) => `${value.toFixed(1).replace(".", ",")} g`;
+/** Swedish decimal comma everywhere a number is shown. */
+const dec = (value: number, digits = 1) => value.toFixed(digits).replace(".", ",");
+const kr = (value: number) => `${dec(value, 2)} kr`;
+const grams = (value: number) => `${dec(value)} g`;
 
 function duration(seconds: number) {
   if (seconds < 60) return `${Math.round(seconds)} s`;
@@ -68,9 +65,10 @@ function writeValue(source: Settings, path: string, value: unknown): Settings {
 }
 
 function SettingsPage() {
-  /** What the live site is using: the published prices.json (or the defaults). */
-  const [live, setLive] = useState<Settings>(defaultSettings);
-  const [draft, setDraft] = useState<Settings>(defaultSettings);
+  /** What the live site is using: the published prices.json. Null until it
+   * (or a fresh cache of it) has loaded — defaults are never shown as live. */
+  const [live, setLive] = useState<Settings | null>(() => cachedPrices());
+  const [draft, setDraft] = useState<Settings | null>(() => cachedPrices());
   const [fetchedAt, setFetchedAt] = useState<number | null>(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -89,7 +87,7 @@ function SettingsPage() {
   }, []);
 
   const [sample] = useState(() => sampleModels()[1] ?? sampleModels()[0]);
-  const materialId = draft.materials[0]?.id ?? "";
+  const materialId = draft?.materials[0]?.id ?? "";
 
   // The live sample quote is the real slice, in this browser, of the built-in
   // sample model — the same model, scale and engine the quote tool uses — so the
@@ -97,6 +95,9 @@ function SettingsPage() {
   // settings. The slice is debounced while the owner types; the geometry
   // estimate stays only as a labelled fallback for a browser that cannot slice.
   const [slice, setSlice] = useState<BrowserSlice | null>(null);
+  const [sliceFailure, setSliceFailure] = useState<string | null>(null);
+  /** True once a slice attempt has finished — before that, no numbers show. */
+  const [sliceResolved, setSliceResolved] = useState(false);
   const [slicing, setSlicing] = useState(true);
   const sliceToken = useRef(0);
   const slicedKey = useRef<string | null>(null);
@@ -106,22 +107,24 @@ function SettingsPage() {
   /** The settings a slice actually depends on — a price-only edit needs no re-slice. */
   const sliceKey = useMemo(
     () =>
-      JSON.stringify({
-        materialId,
-        print: draft.print,
-        layerHeight: draft.machine.layerHeightMm,
-        printSpeed: draft.machine.printSpeedMmS,
-        firstLayerSpeed: draft.machine.firstLayerSpeedMmS,
-        travelSpeed: draft.machine.travelSpeedMmS,
-        buildVolume: draft.buildVolume,
-        filamentDiameter: draft.filamentDiameterMm,
-        densities: draft.materials.map((material) => [material.id, material.densityGcm3]),
-      }),
+      draft
+        ? JSON.stringify({
+            materialId,
+            print: draft.print,
+            layerHeight: draft.machine.layerHeightMm,
+            printSpeed: draft.machine.printSpeedMmS,
+            firstLayerSpeed: draft.machine.firstLayerSpeedMmS,
+            travelSpeed: draft.machine.travelSpeedMmS,
+            buildVolume: draft.buildVolume,
+            filamentDiameter: draft.filamentDiameterMm,
+            densities: draft.materials.map((material) => [material.id, material.densityGcm3]),
+          })
+        : "",
     [draft, materialId],
   );
 
   useEffect(() => {
-    if (!sample) return;
+    if (!sample || !draftRef.current) return;
     if (slicedKey.current === sliceKey) return;
     const token = ++sliceToken.current;
     setSlicing(true);
@@ -129,15 +132,20 @@ function SettingsPage() {
       void (async () => {
         const stl = toBinaryStl(sample.mesh.positions, 1);
         let result: BrowserSlice | null = null;
+        let failure: string | null = null;
         try {
-          const { sliceInBrowser } = await import("~/lib/slicer.browser");
-          result = (await sliceInBrowser(stl, draftRef.current, materialId)).slice;
+          const { sliceInBrowser, sliceFailureText } = await import("~/lib/slicer.browser");
+          const outcome = await sliceInBrowser(stl, draftRef.current as Settings, materialId);
+          result = outcome.slice;
+          if (outcome.failure) failure = sliceFailureText(outcome.failure);
         } catch {
-          result = null;
+          failure = "the slicer could not start in this browser";
         }
         if (token !== sliceToken.current) return;
         slicedKey.current = sliceKey;
         setSlice(result);
+        setSliceFailure(failure);
+        setSliceResolved(true);
         setSlicing(false);
       })();
     }, SLICE_DEBOUNCE_MS);
@@ -147,14 +155,24 @@ function SettingsPage() {
   // Priced from the sliced grams and seconds; while a fresh slice is running the
   // last one stays on screen (dimmed) so the page never blanks as you type.
   const quote = useMemo(() => {
-    if (!sample) return null;
-    return buildQuote({ metrics: sample.mesh.metrics, settings: draft, materialId, scalePercent: 100, sliced: slice });
-  }, [draft, materialId, sample, slice]);
+    if (!sample || !draft || !sliceResolved) return null;
+    return buildQuote({
+      metrics: sample.mesh.metrics,
+      settings: draft,
+      materialId,
+      scalePercent: 100,
+      sliced: slice,
+      estimateReason: sliceFailure,
+    });
+  }, [draft, materialId, sample, slice, sliceFailure, sliceResolved]);
 
   const slicedMethod = !slicing && quote?.method === "slicer";
 
   const edited = useMemo(
-    () => JSON.stringify(normaliseSettings(draft)) !== JSON.stringify(normaliseSettings(live)),
+    () =>
+      draft !== null &&
+      live !== null &&
+      JSON.stringify(normaliseSettings(draft)) !== JSON.stringify(normaliseSettings(live)),
     [draft, live],
   );
 
@@ -174,7 +192,7 @@ function SettingsPage() {
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => setDraft(structuredClone(live))}
+              onClick={() => live && setDraft(structuredClone(live))}
               disabled={!edited}
               className="rounded-full border border-white/15 px-3.5 py-1.5 text-xs text-zinc-300 transition hover:bg-white/10 disabled:opacity-40"
             >
@@ -197,6 +215,9 @@ function SettingsPage() {
           the repository.
         </p>
 
+        {!draft ? (
+          <p className="mt-8 text-sm text-zinc-400">Loading live values…</p>
+        ) : (
         <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
           <div className="flex flex-col gap-6">
             {/* Printing */}
@@ -241,12 +262,12 @@ function SettingsPage() {
                         : "border-emerald-400/25 bg-emerald-400/10 text-emerald-300"
                     }`}
                   >
-                    {edited ? "Edited" : "Live"}
+                    {loaded ? (edited ? "Edited" : "Live") : "Loading"}
                   </span>
                 </div>
               </div>
               <p className="mt-1 text-[11px] text-zinc-500">
-                {sample?.name} · {sample?.note} · 100 % · {quote?.material.name}
+                {sample?.name} · {sample?.note} · 100 % · {quote?.material.name ?? draft.materials[0]?.name}
               </p>
 
               <div className={`mt-4 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3 transition-opacity ${slicing ? "opacity-50" : ""}`}>
@@ -255,7 +276,7 @@ function SettingsPage() {
                   {quote ? grams(quote.filamentGrams) : slicing ? "…" : "—"}
                 </p>
                 <p className="mt-1 text-[11px] text-zinc-500">
-                  {quote ? `${quote.filamentMetres.toFixed(1).replace(".", ",")} m · ${quote.material.pricePerKg} kr/kg` : "—"}
+                  {quote ? `${dec(quote.filamentMetres)} m · ${quote.material.pricePerKg} kr/kg` : "—"}
                 </p>
               </div>
 
@@ -281,10 +302,12 @@ function SettingsPage() {
 
               <p className="mt-4 text-[11px] leading-relaxed text-zinc-500">
                 {slicing
-                  ? "Slicing the sample in your browser with these settings — the numbers above are the previous slice and update the moment it finishes."
+                  ? sliceResolved
+                    ? "Slicing the sample in your browser with these settings — the numbers above are the previous slice and update the moment it finishes."
+                    : "Slicing the sample in your browser with these settings…"
                   : slicedMethod
                     ? "Sliced in your browser with the OrcaSlicer engine and exactly these settings. Same model, same scale, same engine as the quote tool, so these grams and this print time are what a customer sees."
-                    : "The slicer could not run in this browser, so this is the labelled geometry estimate. A customer with a working slicer gets the real sliced numbers."}
+                    : `This is the labelled geometry estimate, because ${sliceFailure ?? "the slicer did not produce numbers"}. A customer whose browser slices gets the real sliced numbers.`}
               </p>
               {loaded && (
                 <p className="mt-2 text-[11px] text-zinc-600">
@@ -295,6 +318,7 @@ function SettingsPage() {
             </div>
           </aside>
         </div>
+        )}
       </div>
     </div>
   );
