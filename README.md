@@ -25,6 +25,24 @@ estimate whose print time is extruded volume divided by
 implied 2,7–3,6 mm³/s; see the comment on `effectiveFlowMm3s` in
 `src/lib/pricing.config.ts`. Re-check it if print speeds change materially.
 
+## Coloured models: preview and per-filament price
+
+A coloured 3MF previews in its colours and prices per filament. Both colour
+channels are read (`src/lib/colors.ts`, `src/lib/mesh.ts`): standard 3MF
+material data (`m:colorgroup`/`m:basematerials` + triangle `pid`/`p1..p3`)
+and Orca/Bambu facet painting (`paint_color` split trees, palette from
+`Metadata/project_settings.config` `filament_colour`) — brepia_viewer's Orca
+Color export writes both. Coloured OBJ vertex colours work too.
+
+When the model uses at most sixteen filaments, the painting is loaded into
+the slicer (`prepare` + `importPaint`, `extruder_count` set) and the
+per-colour grams/metres are the kernel's per-tool statistics
+(`filament_mm_by_tool`), prime-tower/purge included and shown separately.
+The chosen material (PLA/PETG/TPU) applies to every filament. Past sixteen
+colours — or when the geometry estimate replaces the slice — the total is
+distributed by coloured surface area and labelled as an estimated split.
+Split-triangle painting previews as its dominant colour per facet.
+
 ## Licence obligation: three-slicer is AGPL-3.0
 
 Estimation uses [`three-slicer`](https://www.npmjs.com/package/three-slicer), the OrcaSlicer

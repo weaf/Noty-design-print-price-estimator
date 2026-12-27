@@ -5,6 +5,8 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 type Props = {
   /** triangle soup in millimetres, Z-up; null shows an empty stage */
   positions: Float32Array | null;
+  /** linear-sRGB RGB per vertex for a coloured model; null renders neutral */
+  vertexColors?: Float32Array | null;
   modelKey: string;
 };
 
@@ -15,11 +17,12 @@ type SceneState = {
   controls: OrbitControls;
   group: THREE.Group;
   material: THREE.MeshStandardMaterial;
+  colorMaterial: THREE.MeshStandardMaterial;
   grid: THREE.GridHelper | null;
   mesh: THREE.Mesh | null;
 };
 
-export function ModelViewer({ positions, modelKey }: Props) {
+export function ModelViewer({ positions, vertexColors, modelKey }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef<SceneState | null>(null);
 
@@ -76,7 +79,15 @@ export function ModelViewer({ positions, modelKey }: Props) {
       side: THREE.DoubleSide,
     });
 
-    const state: SceneState = { scene, camera, renderer, controls, group, material, grid: null, mesh: null };
+    const colorMaterial = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.52,
+      metalness: 0.05,
+      flatShading: true,
+      side: THREE.DoubleSide,
+    });
+
+    const state: SceneState = { scene, camera, renderer, controls, group, material, colorMaterial, grid: null, mesh: null };
     stateRef.current = state;
 
     const resize = () => {
@@ -111,6 +122,7 @@ export function ModelViewer({ positions, modelKey }: Props) {
         state.grid.dispose();
       }
       material.dispose();
+      colorMaterial.dispose();
       renderer.dispose();
       renderer.domElement.remove();
       stateRef.current = null;
@@ -137,6 +149,8 @@ export function ModelViewer({ positions, modelKey }: Props) {
 
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    const colored = vertexColors && vertexColors.length === positions.length;
+    if (colored) geometry.setAttribute("color", new THREE.BufferAttribute(vertexColors, 3));
     geometry.computeBoundingBox();
     const box = geometry.boundingBox ?? new THREE.Box3();
     const size = new THREE.Vector3();
@@ -147,7 +161,7 @@ export function ModelViewer({ positions, modelKey }: Props) {
     geometry.translate(-center.x, -center.y, -box.min.z);
     geometry.computeBoundingSphere();
 
-    const mesh = new THREE.Mesh(geometry, state.material);
+    const mesh = new THREE.Mesh(geometry, colored ? state.colorMaterial : state.material);
     state.group.add(mesh);
     state.mesh = mesh;
 
@@ -173,7 +187,7 @@ export function ModelViewer({ positions, modelKey }: Props) {
     state.controls.minDistance = span * 0.35;
     state.controls.maxDistance = span * 6;
     state.controls.update();
-  }, [positions, modelKey]);
+  }, [positions, vertexColors, modelKey]);
 
   return <div ref={hostRef} className="h-full w-full" aria-label="3D model preview" />;
 }

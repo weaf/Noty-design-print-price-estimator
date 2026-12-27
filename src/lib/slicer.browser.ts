@@ -48,7 +48,17 @@ export type BrowserSlice = {
   seconds: number;
   slicer: string;
   layers: number;
+  /**
+   * Per-tool grams/metres in palette order when the model was painted
+   * (tool 0 is palette slot 0). Prime-tower/purge filament is already
+   * inside these figures; `purgeGrams` says how much of the total it is.
+   */
+  filaments: { grams: number; metres: number }[] | null;
+  purgeGrams: number;
 };
+
+/** Facet painting to load before slicing a coloured model (see colors.ts). */
+export type SlicePaint = { facets: Int32Array; hex: string; extruderCount: number };
 
 /** Why a slice did not happen, in terms the quote card can show. */
 export type SliceFailureReason =
@@ -202,12 +212,13 @@ export function sliceInBrowser(
   stl: ArrayBuffer,
   settings: Settings,
   materialId: string,
+  paint?: SlicePaint | null,
 ): Promise<SliceOutcome> {
   if (typeof window === "undefined" || !stl.byteLength) {
     return Promise.resolve(failed("unavailable"));
   }
   return new Promise<SliceOutcome>((resolve) => {
-    const request: QueuedSlice = { stl, settings, materialId, resolve };
+    const request: QueuedSlice = { stl, settings, materialId, paint: paint ?? null, resolve };
     if (sliceRunning) {
       queuedSlice?.resolve(failed("superseded"));
       queuedSlice = request;
@@ -221,8 +232,16 @@ type QueuedSlice = {
   stl: ArrayBuffer;
   settings: Settings;
   materialId: string;
+  paint: SlicePaint | null;
   resolve: (outcome: SliceOutcome) => void;
 };
+
+/**
+ * Whether the worker's selector currently holds painting. Selector state
+ * persists between slices, so an unpainted model after a painted one must
+ * clear it — otherwise the old colours would slice into the new quote.
+ */
+let paintLoaded = false;
 
 let sliceRunning = false;
 let queuedSlice: QueuedSlice | null = null;
@@ -230,7 +249,7 @@ let queuedSlice: QueuedSlice | null = null;
 async function runSlice(request: QueuedSlice): Promise<void> {
   sliceRunning = true;
   try {
-    request.resolve(await sliceOnce(request.stl, request.settings, request.materialId));
+    request.resolve(await sliceOnce(request.stl, request.settings, request.materialId, request.paint));
   } catch (err) {
     request.resolve(failed("slicer-error", err instanceof Error ? err.message : String(err)));
   } finally {
@@ -245,6 +264,7 @@ async function sliceOnce(
   stl: ArrayBuffer,
   settings: Settings,
   materialId: string,
+  paint: SlicePaint | null,
 ): Promise<SliceOutcome> {
   const densityGcm3 =
     settings.materials.find((material) => material.id === materialId)?.densityGcm3 ??
@@ -272,6 +292,33 @@ async function sliceOnce(
     return failed("unavailable", err instanceof Error ? err.message : String(err));
   }
 
+  // Coloured model: register the same STL the slice will use (a copy —
+  // prepare transfers its buffer) and load the facet painting, so the
+  // kernel partitions each layer per filament and reports per-tool grams.
+  // The chosen material applies to every filament; only the tool count is
+  // added to the params. A paint failure must not lose the quote: slicing
+  // unpainted still gives the total, and the split falls back to area.
+  let painted = false;
+  if (paint && paint.extruderCount >= 2) {
+    try {
+      await client.prepare(stl.slice(0));
+      const applied = await client.importPaint(paint.facets, paint.hex);
+      painted = (applied.applied ?? 0) > 0;
+      paintLoaded = painted;
+      if (painted) params.extruder_count = paint.extruderCount;
+    } catch {
+      painted = false;
+    }
+  } else if (paintLoaded) {
+    try {
+      await client.clear();
+    } catch {
+      // A stale selector only matters if the kernel still honours it; the
+      // slice below runs single-tool either way.
+    }
+    paintLoaded = false;
+  }
+
   const TIMEOUT = Symbol("slice-timeout");
   let result: Awaited<ReturnType<SlicerClient["slice"]>> | typeof TIMEOUT;
   try {
@@ -286,6 +333,7 @@ async function sliceOnce(
   }
   if (result === TIMEOUT) {
     // The worker is still busy in WASM and cannot be reused.
+    paintLoaded = false;
     resetClient();
     return failed("timeout", `no result within ${Math.round(SLICE_TIMEOUT_MS / 1000)} s`);
   }
@@ -301,6 +349,20 @@ async function sliceOnce(
   const grams = (extrudedMm3 / 1000) * densityGcm3;
   if (!Number.isFinite(grams) || grams <= 0) return failed("empty-result");
 
+  const gramsPerMm = (Math.PI * (diameter / 2) ** 2 * densityGcm3) / 1000;
+  const byTool = painted && Array.isArray(result.stats?.filament_mm_by_tool)
+    ? (result.stats.filament_mm_by_tool as unknown[])
+    : null;
+  const filaments = byTool
+    ? byTool.map((mm) => {
+        const value = Number(mm);
+        return Number.isFinite(value) && value > 0
+          ? { grams: value * gramsPerMm, metres: value / 1000 }
+          : { grams: 0, metres: 0 };
+      })
+    : null;
+  const purgeMm = Number(result.stats?.filament_mm_purge);
+
   return {
     slice: {
       grams,
@@ -308,6 +370,8 @@ async function sliceOnce(
       seconds,
       slicer: BROWSER_SLICER_NAME,
       layers: Number(result.stats?.layers) || 0,
+      filaments: filaments && filaments.some((f) => f.grams > 0) ? filaments : null,
+      purgeGrams: Number.isFinite(purgeMm) && purgeMm > 0 ? purgeMm * gramsPerMm : 0,
     },
     failure: null,
   };
