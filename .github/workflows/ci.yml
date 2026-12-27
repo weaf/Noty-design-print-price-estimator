@@ -1,0 +1,25 @@
+# Typecheck, unit tests and the Pages build on every pull request.
+# Deploy stays in deploy-pages.yml (push to main); this workflow never deploys.
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      # The build generates src/routeTree.gen.ts and dist/server, which the
+      # typecheck needs; run it first.
+      - run: bun run build:pages
+      - run: bun run typecheck
+      - run: bun run test
