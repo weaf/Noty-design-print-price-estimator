@@ -77,9 +77,12 @@ function Home() {
         // grams and the print time come out of the G-code. There is no server to
         // fall back on: this is the whole slicer.
         let estimateReason: string | null = null;
+        const colors = target.colors
+          ? target.colors.palette.map((hex, i) => ({ hex, share: target.colors!.areaShare[i] ?? 0 }))
+          : null;
         try {
           const { sliceInBrowser } = await import("~/lib/slicer.browser");
-          const outcome = await sliceInBrowser(stl, settings, chosenMaterial);
+          const outcome = await sliceInBrowser(stl, settings, chosenMaterial, target.colors?.paint);
           if (token !== sliceToken.current) return;
           if (outcome.slice) {
             setQuote(
@@ -89,6 +92,7 @@ function Home() {
                 materialId: chosenMaterial,
                 scalePercent: scale,
                 sliced: outcome.slice,
+                colors,
               }),
             );
             return;
@@ -111,6 +115,7 @@ function Home() {
             materialId: chosenMaterial,
             scalePercent: scale,
             estimateReason,
+            colors,
           }),
         );
       } finally {
@@ -267,7 +272,7 @@ function Home() {
 
           {mesh ? (
             <div className="absolute inset-0">
-              <ModelViewer positions={mesh.positions} modelKey={mesh.name} />
+              <ModelViewer positions={mesh.positions} vertexColors={mesh.colors?.vertexColors ?? null} modelKey={mesh.name} />
             </div>
           ) : (
             <div className="absolute inset-0 grid place-items-center px-5">
@@ -503,6 +508,34 @@ function Home() {
               hint={quote ? `${gramsText(lang, quote.filamentGrams)} ${quote.material.name}` : chosenMaterial?.name ?? ""}
               value={breakdown ? kr(lang, breakdown.materialSEK) : "—"}
             />
+            {quote && quote.filaments.length > 1 && (
+              <div className="pb-1">
+                {quote.filaments.map((filament, i) => (
+                  <div key={i} className="flex items-baseline justify-between gap-4 py-0.5 pl-3">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span
+                        aria-hidden
+                        className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/25"
+                        style={{ backgroundColor: filament.hex ?? "#71717a" }}
+                      />
+                      <p className="truncate text-xs text-zinc-400">
+                        {filament.hex ?? t("filament.otherColours")} · {gramsText(lang, filament.grams)} ·{" "}
+                        {dec(lang, filament.metres)} m
+                      </p>
+                    </div>
+                    <p className="shrink-0 text-xs tabular-nums text-zinc-300">{kr(lang, filament.materialSEK)}</p>
+                  </div>
+                ))}
+                {quote.purgeGrams > 0 && (
+                  <p className="pl-3 pt-1 text-[11px] text-zinc-500">
+                    {t("filament.purgeNote", { grams: gramsText(lang, quote.purgeGrams) })}
+                  </p>
+                )}
+                {quote.filamentSplitEstimated && (
+                  <p className="pl-3 pt-1 text-[11px] text-zinc-500">{t("filament.splitEstimated")}</p>
+                )}
+              </div>
+            )}
             <Line
               label={t("line.machineTime")}
               hint={quote ? durationText(quote.printSeconds) : ""}

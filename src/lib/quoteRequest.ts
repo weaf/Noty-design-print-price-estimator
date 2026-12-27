@@ -32,6 +32,10 @@ export type QuoteRequestDetails = {
   filamentMetres: number;
   printSeconds: number;
   breakdown: { materialSEK: number; machineSEK: number; totalSEK: number };
+  /** per-colour split when the model is coloured; hex null = other colours */
+  filaments?: { hex: string | null; grams: number; metres: number; materialSEK: number }[];
+  filamentSplitEstimated?: boolean;
+  purgeGrams?: number;
   methodLabel: string;
 };
 
@@ -63,6 +67,22 @@ export function quoteRequestBody(input: QuoteRequestInput, lang: Lang = "en"): s
     t(lang, "email.printTime", { duration: durationText(d.printSeconds) }),
     t(lang, "email.price", { price: kr(lang, d.breakdown.totalSEK) }),
     t(lang, "email.breakdown", { material: kr(lang, d.breakdown.materialSEK), machine: kr(lang, d.breakdown.machineSEK) }),
+    ...((d.filaments?.length ?? 0) > 1
+      ? [
+          ...d.filaments!.map((f) =>
+            t(lang, "email.filamentColour", {
+              colour: f.hex ?? t(lang, "filament.otherColours"),
+              grams: gramsText(lang, f.grams),
+              metres: dec(lang, f.metres),
+              price: kr(lang, f.materialSEK),
+            }),
+          ),
+          ...(d.purgeGrams && d.purgeGrams > 0
+            ? [t(lang, "email.purge", { grams: gramsText(lang, d.purgeGrams) })]
+            : []),
+          ...(d.filamentSplitEstimated ? [t(lang, "email.splitEstimated")] : []),
+        ]
+      : []),
     t(lang, "email.method", { method: d.methodLabel }),
     "",
     t(lang, "email.attach", { model: input.modelName }),

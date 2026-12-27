@@ -35,6 +35,18 @@ export type Quote = {
   dimensionsMm: { widthMm: number; depthMm: number; heightMm: number };
   filamentGrams: number;
   filamentMetres: number;
+  /**
+   * Per-colour split when the model carries filament colours, in palette
+   * order. Grams/metres come from the slicer's per-tool statistics when it
+   * reported them; otherwise the total is distributed by coloured surface
+   * area and `filamentSplitEstimated` says so. Empty for uncoloured models.
+   * More than sixteen colours aggregate the smallest into one entry with
+   * `hex: null` ("other colours").
+   */
+  filaments: { hex: string | null; grams: number; metres: number; materialSEK: number }[];
+  filamentSplitEstimated: boolean;
+  /** Prime-tower / purge grams inside the filament total, when the slicer reported them. */
+  purgeGrams: number;
   printSeconds: number;
   breakdown: {
     materialSEK: number;
@@ -71,7 +83,17 @@ export type QuoteInput = {
   /** uniform model scale, 100 = as uploaded */
   scalePercent?: number;
   /** real slicer output; when present it replaces the geometry-derived numbers */
-  sliced?: { grams: number; metres: number; seconds: number; slicer: string } | null;
+  sliced?: {
+    grams: number;
+    metres: number;
+    seconds: number;
+    slicer: string;
+    /** per-tool grams/metres in palette order, when the slice was painted */
+    filaments?: { grams: number; metres: number }[] | null;
+    purgeGrams?: number;
+  } | null;
+  /** palette colours with coloured-area shares, for the per-colour split */
+  colors?: { hex: string; share: number }[] | null;
   /** why there is no slice, shown with the estimate label when sliced is absent */
   estimateReason?: string | null;
 };
@@ -142,6 +164,54 @@ export function buildQuote(input: QuoteInput): Quote {
   const machineSEK = round((printSeconds / 3600) * cfg.machine.hourlyRate);
   const totalSEK = round(materialSEK + machineSEK);
 
+  // Per-colour split. The slicer's per-tool figures win; without them (the
+  // geometry estimate, or more colours than painting supports) the total is
+  // distributed by coloured surface area and labelled as estimated.
+  const colorList = (input.colors ?? []).filter((c) => c.share > 0);
+  let filaments: Quote["filaments"] = [];
+  let filamentSplitEstimated = false;
+  if (colorList.length > 0 && (input.colors?.length ?? 0) > 0) {
+    const perTool = sliced?.filaments;
+    const usePerTool =
+      !!perTool && perTool.length > 0 && perTool.some((f) => f.grams > 0);
+    const entries = (input.colors ?? []).map((color, i) => {
+      const grams = usePerTool ? (perTool[i]?.grams ?? 0) : filamentGrams * color.share;
+      const metres = usePerTool ? (perTool[i]?.metres ?? 0) : filamentMetres * color.share;
+      return { hex: color.hex as string | null, grams, metres, materialSEK: (grams / 1000) * material.pricePerKg };
+    }).filter((e) => e.grams > 0.001);
+    filamentSplitEstimated = !usePerTool && entries.length > 1;
+    // Keep the list readable: past sixteen colours the smallest aggregate.
+    let shown = entries;
+    if (entries.length > 16) {
+      const sorted = [...entries].sort((a, b) => b.grams - a.grams);
+      const rest = sorted.slice(15);
+      shown = [
+        ...sorted.slice(0, 15),
+        {
+          hex: null,
+          grams: rest.reduce((sum, e) => sum + e.grams, 0),
+          metres: rest.reduce((sum, e) => sum + e.metres, 0),
+          materialSEK: rest.reduce((sum, e) => sum + e.materialSEK, 0),
+        },
+      ];
+    }
+    filaments = shown.map((e) => ({
+      hex: e.hex,
+      grams: round(e.grams, 1),
+      metres: round(e.metres, 2),
+      materialSEK: round(e.materialSEK),
+    }));
+    // Rounded parts must sum to the rounded material total: the largest
+    // entry absorbs the öre difference.
+    if (filaments.length > 1) {
+      const diff = round(materialSEK - filaments.reduce((sum, f) => sum + f.materialSEK, 0));
+      if (diff !== 0) {
+        const largest = filaments.reduce((a, b) => (b.materialSEK > a.materialSEK ? b : a));
+        largest.materialSEK = round(largest.materialSEK + diff);
+      }
+    }
+  }
+
   return {
     currency: cfg.currency,
     material: { id: material.id, name: material.name, pricePerKg: material.pricePerKg },
@@ -161,6 +231,9 @@ export function buildQuote(input: QuoteInput): Quote {
     },
     filamentGrams: round(filamentGrams, 1),
     filamentMetres: round(filamentMetres, 2),
+    filaments,
+    filamentSplitEstimated,
+    purgeGrams: round(sliced?.purgeGrams ?? 0, 1),
     printSeconds: Math.round(printSeconds),
     breakdown: {
       materialSEK,

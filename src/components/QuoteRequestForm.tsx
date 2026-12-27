@@ -50,6 +50,9 @@ export function QuoteRequestForm({
       filamentMetres: quote.filamentMetres,
       printSeconds: quote.printSeconds,
       breakdown: quote.breakdown,
+      filaments: quote.filaments,
+      filamentSplitEstimated: quote.filamentSplitEstimated,
+      purgeGrams: quote.purgeGrams,
       methodLabel: methodText(lang, quote),
     },
   };
