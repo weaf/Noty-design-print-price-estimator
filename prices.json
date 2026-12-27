@@ -34,7 +34,7 @@
   },
   "machine": {
     "hourlyRate": 15,
-    "effectiveFlowMm3s": 9,
+    "effectiveFlowMm3s": 3.2,
     "layerHeightMm": 0.2,
     "layerChangeSec": 3.5,
     "printSpeedMmS": 50,

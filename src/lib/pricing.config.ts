@@ -51,7 +51,15 @@ export type Settings = {
   machine: {
     /** machine time billed per hour of printing */
     hourlyRate: number;
-    /** sustained volumetric throughput of the printer, mm³/s */
+    /**
+     * Sustained volumetric throughput of the printer, mm³/s — used only by the
+     * geometry-estimate fallback to turn extruded volume into print time.
+     * Calibrated 2026-12-27 against real OrcaSlicer slices of the sample
+     * models at these settings: cylinder 17,9 g / 1 h 7 min, torus 15,7 g /
+     * 1 h 19 min, torus at 200 % 90,4 g / 7 h 32 min and a 60×40×25 mm box
+     * 23,7 g / 1 h 32 min all imply 2,7–3,6 mm³/s actually extruded. The old
+     * value 9 mm³/s made fallback quotes for large models far too cheap.
+     */
     effectiveFlowMm3s: number;
     layerHeightMm: number;
     /** fixed cost of each layer change: travel, z-hop, acceleration */
@@ -68,13 +76,14 @@ export type Settings = {
   minimumOrder: number;
 };
 
-/** The shipped values: what a page with no prices.json falls back to. */
+/** The shipped values: what a page with no prices.json falls back to. Kept in
+ * sync with the live prices.json so the fallback never jumps to other prices. */
 export const defaultSettings: Settings = {
   version: PRICES_JSON_VERSION,
   currency: "SEK",
   materials: [
-    { id: "pla", name: "PLA", densityGcm3: 1.24, pricePerKg: 250 },
-    { id: "petg", name: "PETG", densityGcm3: 1.27, pricePerKg: 300 },
+    { id: "pla", name: "PLA", densityGcm3: 1.24, pricePerKg: 100 },
+    { id: "petg", name: "PETG", densityGcm3: 1.24, pricePerKg: 100 },
     { id: "tpu", name: "TPU", densityGcm3: 1.21, pricePerKg: 450 },
   ],
   filamentDiameterMm: 1.75,
@@ -90,7 +99,7 @@ export const defaultSettings: Settings = {
   },
   machine: {
     hourlyRate: 15,
-    effectiveFlowMm3s: 9,
+    effectiveFlowMm3s: 3.2,
     layerHeightMm: 0.2,
     layerChangeSec: 3.5,
     printSpeedMmS: 50,
@@ -132,7 +141,7 @@ export function normaliseSettings(raw: unknown): Settings {
       id,
       name,
       densityGcm3: num(m.densityGcm3, 1.24),
-      pricePerKg: num(m.pricePerKg, 250),
+      pricePerKg: num(m.pricePerKg, d.materials[0]?.pricePerKg ?? 100),
     });
   }
 
