@@ -24,6 +24,7 @@
  * of being buffered and re-parsed from the assembled G-code — for a large
  * model that G-code is tens of megabytes the quote never needs.
  */
+import { resolveSliceSeconds } from "./gcode-time";
 import type { Settings } from "./pricing.config";
 
 /** Shown on the quote card as "<name> slice". */
@@ -321,11 +322,19 @@ async function sliceOnce(
 
   const TIMEOUT = Symbol("slice-timeout");
   let result: Awaited<ReturnType<SlicerClient["slice"]>> | typeof TIMEOUT;
+  // A painted slice's stats carry no time estimate (see gcode-time.ts), so
+  // its G-code is kept to integrate the time from. The kernel currently
+  // returns it assembled on the result rather than streaming layers; collect
+  // streamed chunks too, in case that changes. Unpainted slices stream and
+  // are discarded layer by layer as before.
+  const streamedGcode: string[] = [];
   try {
     result = await Promise.race([
-      // Discard layers as they stream: the quote needs only the kernel stats,
-      // and buffering a large model's layers/G-code can exhaust the tab.
-      client.slice(stl, params, { onLayer: () => {} }),
+      client.slice(stl, params, {
+        onLayer: (layer) => {
+          if (painted && layer.gcode) streamedGcode.push(layer.gcode);
+        },
+      }),
       new Promise<typeof TIMEOUT>((resolve) => setTimeout(() => resolve(TIMEOUT), SLICE_TIMEOUT_MS)),
     ]);
   } catch (err) {
@@ -340,8 +349,11 @@ async function sliceOnce(
   if (result.error) return failed("slicer-error", String(result.error));
 
   const filamentMm = Number(result.stats?.filament_mm);
-  const seconds = Number(result.stats?.time_estimate);
-  if (!Number.isFinite(filamentMm) || filamentMm <= 0 || !Number.isFinite(seconds) || seconds <= 0) {
+  const seconds = resolveSliceSeconds(
+    result.stats?.time_estimate,
+    result.gcode ?? (streamedGcode.length ? streamedGcode.join("") : null),
+  );
+  if (!Number.isFinite(filamentMm) || filamentMm <= 0 || seconds === null) {
     return failed("empty-result");
   }
 

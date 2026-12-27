@@ -515,7 +515,7 @@ function Home() {
                     <div className="flex min-w-0 items-center gap-2">
                       <span
                         aria-hidden
-                        className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/25"
+                        className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/70 shadow-[0_0_0_1px_rgba(0,0,0,0.65)]"
                         style={{ backgroundColor: filament.hex ?? "#71717a" }}
                       />
                       <p className="truncate text-xs text-zinc-400">
