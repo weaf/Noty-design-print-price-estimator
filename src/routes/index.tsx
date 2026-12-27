@@ -3,8 +3,8 @@ import { useCallback, useEffect, useRef, useState, type DragEvent } from "react"
 import { ModelViewer } from "~/components/ModelViewer";
 import { QuoteRequestForm } from "~/components/QuoteRequestForm";
 import { buildQuote, type Quote } from "~/lib/estimate";
-import { loadPrices } from "~/lib/prices";
-import { defaultSettings, type Settings } from "~/lib/pricing.config";
+import { cachedPrices, loadPrices } from "~/lib/prices";
+import type { Settings } from "~/lib/pricing.config";
 import { parseMeshFile, sampleModels, toBinaryStl, type ParsedMesh } from "~/lib/mesh";
 
 export const Route = createFileRoute("/")({
@@ -16,9 +16,11 @@ const MAX_BYTES = 100 * 1024 * 1024;
 const MIN_SCALE = 25;
 const MAX_SCALE = 300;
 
-const kr = (value: number) => `${value.toFixed(2).replace(".", ",")} kr`;
-const grams = (value: number) => `${value.toFixed(1).replace(".", ",")} g`;
-const mm = (value: number) => value.toFixed(1).replace(".", ",");
+/** Swedish decimal comma everywhere a number is shown. */
+const dec = (value: number, digits = 1) => value.toFixed(digits).replace(".", ",");
+const kr = (value: number) => `${dec(value, 2)} kr`;
+const grams = (value: number) => `${dec(value)} g`;
+const mm = (value: number) => dec(value);
 
 function duration(seconds: number) {
   if (seconds < 60) return `${Math.round(seconds)} s`;
@@ -30,19 +32,22 @@ function duration(seconds: number) {
 function Home() {
   const [mesh, setMesh] = useState<ParsedMesh | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
-  const [settings, setSettings] = useState<Settings>(defaultSettings);
-  const [materialId, setMaterialId] = useState(defaultSettings.materials[0]?.id ?? "");
+  // No prices are shown until the live file (or a fresh cache of it) has
+  // loaded — the shipped defaults must never flash on screen as if live.
+  const [settings, setSettings] = useState<Settings | null>(() => cachedPrices());
+  const [materialId, setMaterialId] = useState(() => cachedPrices()?.materials[0]?.id ?? "");
   const [scalePercent, setScalePercent] = useState(100);
+  /** Free text in the scale field while typing; null follows scalePercent. */
+  const [scaleText, setScaleText] = useState<string | null>(null);
   const [loadingQuote, setLoadingQuote] = useState(false);
   const [parsing, setParsing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [slicedInBrowser, setSlicedInBrowser] = useState(false);
   const dragDepth = useRef(0);
   /** Identifies the newest quote request, so a slow slice cannot overwrite a newer one. */
   const sliceToken = useRef(0);
   const [samples] = useState(() => sampleModels());
-  const materials = settings.materials;
+  const materials = settings?.materials ?? [];
 
   // The live prices and print settings: prices.json, cached for 30 minutes, and
   // the shipped defaults when it cannot be read. These values are what the
@@ -65,6 +70,7 @@ function Home() {
 
   const requestQuote = useCallback(
     async (target: ParsedMesh, chosenMaterial: string, scale: number) => {
+      if (!settings) return;
       const token = ++sliceToken.current;
       setLoadingQuote(true);
       // The model goes to the slicer as a binary STL at the chosen scale.
@@ -75,32 +81,40 @@ function Home() {
         // with the print settings from prices.json. Nothing is uploaded, and the
         // grams and the print time come out of the G-code. There is no server to
         // fall back on: this is the whole slicer.
+        let estimateReason: string | null = null;
         try {
-          const { sliceInBrowser } = await import("~/lib/slicer.browser");
-          const sliced = await sliceInBrowser(stl, settings, chosenMaterial);
+          const { sliceInBrowser, sliceFailureText } = await import("~/lib/slicer.browser");
+          const outcome = await sliceInBrowser(stl, settings, chosenMaterial);
           if (token !== sliceToken.current) return;
-          if (sliced) {
-            setSlicedInBrowser(true);
+          if (outcome.slice) {
             setQuote(
               buildQuote({
                 metrics: target.metrics,
                 settings,
                 materialId: chosenMaterial,
                 scalePercent: scale,
-                sliced,
+                sliced: outcome.slice,
               }),
             );
             return;
           }
+          if (outcome.failure) estimateReason = sliceFailureText(outcome.failure);
         } catch {
-          // fall through to the geometry estimate
+          estimateReason = "the slicer could not start in this browser";
         }
         if (token !== sliceToken.current) return;
 
-        // No slice: a browser that will not run WASM, or a file the slicer
-        // refused. The geometry estimate, computed here and labelled as one.
-        setSlicedInBrowser(false);
-        setQuote(buildQuote({ metrics: target.metrics, settings, materialId: chosenMaterial, scalePercent: scale }));
+        // No slice: the geometry estimate, computed here and labelled with
+        // the reason the slicer did not produce numbers.
+        setQuote(
+          buildQuote({
+            metrics: target.metrics,
+            settings,
+            materialId: chosenMaterial,
+            scalePercent: scale,
+            estimateReason,
+          }),
+        );
       } finally {
         if (token === sliceToken.current) setLoadingQuote(false);
       }
@@ -110,7 +124,7 @@ function Home() {
 
   // Re-quote whenever the model, the material, the scale or the settings change.
   useEffect(() => {
-    if (!mesh || !materialId) return;
+    if (!mesh || !materialId || !settings) return;
     const timer = setTimeout(() => void requestQuote(mesh, materialId, scalePercent), 200);
     return () => clearTimeout(timer);
   }, [mesh, materialId, scalePercent, settings, requestQuote]);
@@ -120,6 +134,16 @@ function Home() {
     setMesh(parsed);
     setQuote(null);
   }, []);
+
+  /** Commit the scale field's free text, clamped — typing is never clamped. */
+  const commitScaleText = useCallback(() => {
+    if (scaleText === null) return;
+    const next = Number(scaleText.replace(",", "."));
+    if (Number.isFinite(next) && scaleText.trim() !== "") {
+      setScalePercent(Math.min(MAX_SCALE, Math.max(MIN_SCALE, Math.round(next))));
+    }
+    setScaleText(null);
+  }, [scaleText]);
 
   const handleFiles = useCallback(
     async (files: FileList | File[]) => {
@@ -165,9 +189,9 @@ function Home() {
     heightMm: (mesh?.metrics.heightMm ?? 0) * scaleFactor,
   };
   const chosenMaterial = materials.find((material) => material.id === materialId);
-  const bed = settings.buildVolume;
+  const bed = settings?.buildVolume;
   const tooLargeForBed =
-    dims.widthMm > bed.xMm || dims.depthMm > bed.yMm || dims.heightMm > bed.zMm;
+    bed !== undefined && (dims.widthMm > bed.xMm || dims.depthMm > bed.yMm || dims.heightMm > bed.zMm);
 
   return (
     <div className="flex min-h-dvh flex-col bg-[#08090b] text-zinc-100">
@@ -251,12 +275,12 @@ function Home() {
                   {mm(dims.widthMm)} × {mm(dims.depthMm)} × {mm(dims.heightMm)} mm
                 </span>
                 <span className="text-zinc-600">·</span>
-                <span>{((mesh.metrics.volumeMm3 * scaleFactor ** 3) / 1000).toFixed(1)} cm³</span>
+                <span>{dec((mesh.metrics.volumeMm3 * scaleFactor ** 3) / 1000)} cm³</span>
                 {tooLargeForBed && (
                   <>
                     <span className="text-zinc-600">·</span>
                     <span className="text-amber-300">
-                      larger than the {bed.xMm} × {bed.yMm} × {bed.zMm} mm build volume
+                      larger than the {bed?.xMm} × {bed?.yMm} × {bed?.zMm} mm build volume
                     </span>
                   </>
                 )}
@@ -312,12 +336,24 @@ function Home() {
             <h2 className="text-sm font-semibold tracking-tight text-white">Instant quote</h2>
             <span
               className={`rounded-full border px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.14em] ${
-                quote?.method === "slicer"
+                loadingQuote
                   ? "border-sky-400/25 bg-sky-400/10 text-sky-300"
-                  : "border-emerald-400/25 bg-emerald-400/10 text-emerald-300"
+                  : quote?.method === "slicer"
+                    ? "border-sky-400/25 bg-sky-400/10 text-sky-300"
+                    : quote?.method === "estimate"
+                      ? "border-amber-400/25 bg-amber-400/10 text-amber-300"
+                      : "border-white/10 bg-white/[0.04] text-zinc-400"
               }`}
             >
-              {quote?.method === "slicer" ? "Sliced" : "Estimate"}
+              {loadingQuote
+                ? "Slicing…"
+                : quote?.method === "slicer"
+                  ? "Sliced"
+                  : quote?.method === "estimate"
+                    ? "Estimate"
+                    : mesh
+                      ? "No quote yet"
+                      : "No model yet"}
             </span>
           </div>
 
@@ -331,7 +367,7 @@ function Home() {
           <div className="mt-5 px-6">
             <p className="text-[11px] uppercase tracking-[0.16em] text-zinc-500">Material</p>
             <div className="mt-2 flex flex-col gap-1.5">
-              {materials.length === 0 && <p className="text-xs text-zinc-500">Loading materials…</p>}
+              {!settings && <p className="text-xs text-zinc-500">Loading prices…</p>}
               {materials.map((material) => {
                 const active = material.id === materialId;
                 return (
@@ -367,20 +403,22 @@ function Home() {
               max={MAX_SCALE}
               step={5}
               value={scalePercent}
-              onChange={(event) => setScalePercent(Number(event.target.value))}
+              onChange={(event) => {
+                setScaleText(null);
+                setScalePercent(Number(event.target.value));
+              }}
               className="mt-2 w-full accent-white"
               aria-label="Model scale in percent"
             />
             <div className="mt-2 flex items-center gap-2">
               <input
-                type="number"
-                min={MIN_SCALE}
-                max={MAX_SCALE}
-                step={5}
-                value={scalePercent}
-                onChange={(event) => {
-                  const next = Number(event.target.value);
-                  if (Number.isFinite(next)) setScalePercent(Math.min(MAX_SCALE, Math.max(MIN_SCALE, next)));
+                type="text"
+                inputMode="numeric"
+                value={scaleText ?? String(scalePercent)}
+                onChange={(event) => setScaleText(event.target.value)}
+                onBlur={commitScaleText}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") event.currentTarget.blur();
                 }}
                 className="w-20 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-sm tabular-nums text-zinc-100 outline-none focus:border-white/30"
                 aria-label="Model scale percent"
@@ -398,12 +436,12 @@ function Home() {
             </p>
             <p className="mt-1 text-xs text-zinc-500">
               {quote
-                ? `${quote.material.name} · ${quote.material.pricePerKg} kr/kg · ${quote.filamentMetres
-                    .toFixed(1)
-                    .replace(".", ",")} m of filament`
+                ? `${quote.material.name} · ${quote.material.pricePerKg} kr/kg · ${dec(quote.filamentMetres)} m of filament`
                 : chosenMaterial
                   ? `${chosenMaterial.name} · ${chosenMaterial.pricePerKg} kr/kg`
-                  : "—"}
+                  : settings
+                    ? "—"
+                    : "Loading prices…"}
             </p>
           </div>
 
@@ -415,7 +453,7 @@ function Home() {
             </div>
           </div>
 
-          <div className="mt-6 border-t border-white/5 px-6 pt-5">
+          <div className={`mt-6 border-t border-white/5 px-6 pt-5 transition-opacity ${loadingQuote ? "opacity-50" : ""}`}>
             <Line
               label="Material"
               hint={quote ? `${grams(quote.filamentGrams)} ${quote.material.name}` : chosenMaterial?.name ?? ""}
@@ -440,13 +478,19 @@ function Home() {
             </div>
           </div>
 
-          {quote && mesh && <QuoteRequestForm modelName={mesh.name} quote={quote} />}
+          {quote && mesh && (
+            <QuoteRequestForm modelName={mesh.name} quote={quote} updating={loadingQuote} />
+          )}
 
           <div className="mt-auto px-6 pb-6 pt-6">
             <p className="text-[11px] leading-relaxed text-zinc-500">
-              {quote?.method === "slicer"
-                ? "Sliced in your browser with the OrcaSlicer engine and this site's print settings — the grams and the print time are read straight out of the G-code it produced. Your model never left this page. Final price is confirmed when the order is placed."
-                : "Estimated from your model's geometry, its size and the material you picked — the slicer could not run for this file. Final price is confirmed after slicing."}
+              {loadingQuote
+                ? "Slicing in your browser — the quote updates when it finishes, and the request form unlocks then."
+                : quote?.method === "slicer"
+                  ? "Sliced in your browser with the OrcaSlicer engine and this site's print settings — the grams and the print time come from the slice itself. Your model never left this page. Final price is confirmed when the order is placed."
+                  : quote?.method === "estimate"
+                    ? `Estimated from your model's geometry, its size and the material you picked, because ${quote.methodLabel.replace("Geometry estimate — ", "")}. Final price is confirmed after slicing.`
+                    : "Upload a model or pick a sample to get an instant quote. Slicing happens in your browser — your model never leaves this page."}
             </p>
           </div>
         </aside>

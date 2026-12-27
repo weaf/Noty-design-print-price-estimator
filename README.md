@@ -8,8 +8,17 @@ Tailwind).
 
 `prices.json` at the root of this repository is the live price file. The site fetches it
 (raw GitHub URL, 30-minute cache) and falls back to its shipped defaults if it cannot be
-read. **Committing a change to `prices.json` is what changes real prices** — editing the
-site's `/settings` page only stages values until they are exported and committed here.
+read. **Committing a change to `prices.json` is what changes real prices** — the site's `/settings`
+page only previews print parameters — it saves nothing.
+
+## Fallback estimate calibration
+
+When the browser slicer cannot run, the quote falls back to a geometry
+estimate whose print time is extruded volume divided by
+`machine.effectiveFlowMm3s`, plus a per-layer cost. That flow is calibrated
+(3,2 mm³/s since 2026-12-27) against real slices of the sample models, which
+implied 2,7–3,6 mm³/s; see the comment on `effectiveFlowMm3s` in
+`src/lib/pricing.config.ts`. Re-check it if print speeds change materially.
 
 ## Licence obligation: three-slicer is AGPL-3.0
 
@@ -29,6 +38,7 @@ the site's use of `three-slicer` would need to be reconsidered.
 ```sh
 bun install
 bun run dev      # http://localhost:3000
-bun run build
-bun run start
+bun run build:pages   # static SPA as deployed to GitHub Pages
+bun run typecheck     # after a build (generates the route tree)
+bun run test          # bun:test unit tests for the pricing logic
 ```
