@@ -6,6 +6,8 @@
  * the assistant's mailbox is CC'd (owner decision 2026-12-27) so it can help
  * analyse requests. The customer sees both addresses in their mail client.
  */
+import { dec, durationText, gramsText, kr, t, type Lang } from "./i18n";
+
 export const QUOTE_REQUEST_EMAIL = "sakrofag@gmail.com";
 
 /** CC on every quote request: the assistant\'s mailbox, for analysis help. */
@@ -33,46 +35,43 @@ export type QuoteRequestDetails = {
   methodLabel: string;
 };
 
-const kr = (value: number) => `${value.toFixed(2).replace(".", ",")} kr`;
-const grams = (value: number) => `${value.toFixed(1).replace(".", ",")} g`;
-const mm = (value: number) => value.toFixed(1).replace(".", ",");
-
-function duration(seconds: number) {
-  if (seconds < 60) return `${Math.round(seconds)} s`;
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min`;
-  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
-}
-
-export function quoteRequestSubject(input: QuoteRequestInput): string {
-  return `Quote request: ${input.modelName} — ${input.details.materialName}, ${input.details.scalePercent} %`;
+export function quoteRequestSubject(input: QuoteRequestInput, lang: Lang = "en"): string {
+  return t(lang, "email.subject", {
+    model: input.modelName,
+    material: input.details.materialName,
+    scale: input.details.scalePercent,
+  });
 }
 
 /** The plain-text request: the model's numbers, the customer's words, their contact. */
-export function quoteRequestBody(input: QuoteRequestInput): string {
+export function quoteRequestBody(input: QuoteRequestInput, lang: Lang = "en"): string {
   const d = input.details;
   const lines = [
-    "Hi notydesign,",
+    t(lang, "email.greeting"),
     "",
-    "I'd like a quote for this model.",
+    t(lang, "email.intro"),
     "",
-    `Model: ${input.modelName}`,
-    `Material: ${d.materialName} (${d.pricePerKg} kr/kg)`,
-    `Scale: ${d.scalePercent} %`,
-    `Size: ${mm(d.dimensionsMm.widthMm)} × ${mm(d.dimensionsMm.depthMm)} × ${mm(d.dimensionsMm.heightMm)} mm`,
-    `Filament: ${grams(d.filamentGrams)} (${d.filamentMetres.toFixed(1).replace(".", ",")} m)`,
-    `Print time: ${duration(d.printSeconds)}`,
-    `Price shown on the site: ${kr(d.breakdown.totalSEK)}`,
-    `  material ${kr(d.breakdown.materialSEK)} + machine time ${kr(d.breakdown.machineSEK)}`,
-    `How the numbers were made: ${d.methodLabel}`,
+    t(lang, "email.model", { model: input.modelName }),
+    t(lang, "email.material", { material: d.materialName, price: d.pricePerKg }),
+    t(lang, "email.scale", { scale: d.scalePercent }),
+    t(lang, "email.size", {
+      width: dec(lang, d.dimensionsMm.widthMm),
+      depth: dec(lang, d.dimensionsMm.depthMm),
+      height: dec(lang, d.dimensionsMm.heightMm),
+    }),
+    t(lang, "email.filament", { grams: gramsText(lang, d.filamentGrams), metres: dec(lang, d.filamentMetres) }),
+    t(lang, "email.printTime", { duration: durationText(d.printSeconds) }),
+    t(lang, "email.price", { price: kr(lang, d.breakdown.totalSEK) }),
+    t(lang, "email.breakdown", { material: kr(lang, d.breakdown.materialSEK), machine: kr(lang, d.breakdown.machineSEK) }),
+    t(lang, "email.method", { method: d.methodLabel }),
     "",
-    `Please attach the model file (${input.modelName}) to this email.`,
+    t(lang, "email.attach", { model: input.modelName }),
     "",
-    "My message:",
-    input.message.trim() || "(no message)",
+    t(lang, "email.message"),
+    input.message.trim() || t(lang, "email.noMessage"),
     "",
-    `Name: ${input.customerName}`,
-    `Email: ${input.customerEmail}`,
+    t(lang, "email.name", { name: input.customerName }),
+    t(lang, "email.email", { email: input.customerEmail }),
   ];
   return lines.join("\n");
 }
@@ -80,10 +79,11 @@ export function quoteRequestBody(input: QuoteRequestInput): string {
 /** The `mailto:` the customer's mail client opens, pre-filled with everything above. */
 export function quoteRequestMailto(
   input: QuoteRequestInput,
+  lang: Lang = "en",
   to = QUOTE_REQUEST_EMAIL,
   cc = QUOTE_REQUEST_CC_EMAIL,
 ): string {
-  const subject = encodeURIComponent(quoteRequestSubject(input));
-  const body = encodeURIComponent(quoteRequestBody(input));
+  const subject = encodeURIComponent(quoteRequestSubject(input, lang));
+  const body = encodeURIComponent(quoteRequestBody(input, lang));
   return `mailto:${to}?cc=${encodeURIComponent(cc)}&subject=${subject}&body=${body}`;
 }

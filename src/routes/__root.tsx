@@ -2,6 +2,7 @@ import { HeadContent, Outlet, Scripts, createRootRoute } from "@tanstack/react-r
 import type { ReactNode } from "react";
 
 import appCss from "~/styles/app.css?url";
+import { LanguageProvider, useLanguage } from "~/components/language";
 
 export const Route = createRootRoute({
   head: () => ({
@@ -24,14 +25,16 @@ export const Route = createRootRoute({
       { rel: "icon", type: "image/png", href: `${import.meta.env.BASE_URL}favicon.png` },
     ],
   }),
-  notFoundComponent: () => <div>Page not found</div>,
+  notFoundComponent: NotFound,
   component: RootComponent,
 });
 
 function RootComponent() {
   return (
     <RootDocument>
-      <Outlet />
+      <LanguageProvider>
+        <Outlet />
+      </LanguageProvider>
     </RootDocument>
   );
 }
@@ -48,4 +51,9 @@ function RootDocument({ children }: { children: ReactNode }) {
       </body>
     </html>
   );
+}
+
+function NotFound() {
+  const { t } = useLanguage();
+  return <div>{t("notFound")}</div>;
 }
