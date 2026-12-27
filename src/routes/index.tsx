@@ -8,6 +8,7 @@ import type { Settings } from "~/lib/pricing.config";
 import { MeshParseError, parseMeshFile, sampleModels, toBinaryStl, type ParsedMesh } from "~/lib/mesh";
 import { dec, durationText, failureText, gramsText, kr, methodText, type MessageKey } from "~/lib/i18n";
 import { LanguageSwitcher, useLanguage } from "~/components/language";
+import { installHandoffListener, type HandoffModel } from "~/lib/handoff";
 
 export const Route = createFileRoute("/")({
   component: Home,
@@ -33,6 +34,9 @@ function Home() {
   const [loadingQuote, setLoadingQuote] = useState(false);
   const [parsing, setParsing] = useState(false);
   const [error, setError] = useState<MessageKey | null>(null);
+  /** Set when the current model arrived via a brepia_viewer handoff. */
+  const [handoffNotice, setHandoffNotice] = useState<{ modelName?: string } | null>(null);
+  const [handoffModelName, setHandoffModelName] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   /** Identifies the newest quote request, so a slow slice cannot overwrite a newer one. */
@@ -123,11 +127,38 @@ function Home() {
     return () => clearTimeout(timer);
   }, [mesh, materialId, scalePercent, settings, requestQuote]);
 
-  const showModel = useCallback((parsed: ParsedMesh) => {
+  const showModel = useCallback((parsed: ParsedMesh, handoff?: HandoffModel) => {
     setError(null);
     setMesh(parsed);
     setQuote(null);
+    setHandoffNotice(handoff ? { modelName: handoff.modelName } : null);
+    setHandoffModelName(handoff?.modelName ?? null);
   }, []);
+
+  /** Parse a model buffer and show it; false (with the error shown) on failure. */
+  const loadModelBuffer = useCallback(
+    (fileName: string, buffer: ArrayBuffer, handoff?: HandoffModel): boolean => {
+      try {
+        showModel(parseMeshFile(fileName, buffer), handoff);
+        return true;
+      } catch (err) {
+        setError(err instanceof MeshParseError ? (`meshError.${err.code}` as MessageKey) : "error.readFile");
+        return false;
+      }
+    },
+    [showModel],
+  );
+
+  // Model handoff from brepia_viewer (protocol v1, see src/lib/handoff.ts):
+  // announce readiness to the opener and load a handed-over model exactly
+  // like an upload. Only the allowlisted origin is accepted.
+  useEffect(
+    () =>
+      installHandoffListener(window, (handoff) =>
+        loadModelBuffer(handoff.fileName, handoff.data, handoff),
+      ),
+    [loadModelBuffer],
+  );
 
   /** Commit the scale field's free text, clamped — typing is never clamped. */
   const commitScaleText = useCallback(() => {
@@ -158,14 +189,14 @@ function Home() {
         const buffer = await file.arrayBuffer();
         // Let the dropzone repaint before the (synchronous) parse takes over.
         await new Promise((resolve) => setTimeout(resolve, 0));
-        showModel(parseMeshFile(file.name, buffer));
-      } catch (err) {
-        setError(err instanceof MeshParseError ? (`meshError.${err.code}` as MessageKey) : "error.readFile");
+        loadModelBuffer(file.name, buffer);
+      } catch {
+        setError("error.readFile");
       } finally {
         setParsing(false);
       }
     },
-    [showModel],
+    [loadModelBuffer],
   );
 
   const onDrop = (event: DragEvent) => {
@@ -358,6 +389,24 @@ function Home() {
             </p>
           )}
 
+          {handoffNotice && (
+            <div className="mx-6 mt-4 flex items-start justify-between gap-3 rounded-lg border border-sky-400/25 bg-sky-400/10 px-3 py-2 text-xs leading-relaxed text-sky-200">
+              <p>
+                {handoffNotice.modelName
+                  ? t("handoff.received", { model: handoffNotice.modelName })
+                  : t("handoff.receivedNoName")}
+              </p>
+              <button
+                type="button"
+                onClick={() => setHandoffNotice(null)}
+                aria-label={t("handoff.dismiss")}
+                className="shrink-0 text-sky-300 transition hover:text-white"
+              >
+                ×
+              </button>
+            </div>
+          )}
+
           {/* Material picker — name and price per kg only */}
           <div className="mt-5 px-6">
             <p className="text-[11px] uppercase tracking-[0.16em] text-zinc-500">{t("material.title")}</p>
@@ -469,7 +518,7 @@ function Home() {
           </div>
 
           {quote && mesh && (
-            <QuoteRequestForm modelName={mesh.name} quote={quote} updating={loadingQuote} />
+            <QuoteRequestForm modelName={handoffModelName ?? mesh.name} quote={quote} updating={loadingQuote} />
           )}
 
           <div className="mt-auto px-6 pb-6 pt-6">

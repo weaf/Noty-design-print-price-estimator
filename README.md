@@ -45,6 +45,64 @@ library): typed dictionaries in `src/lib/i18n.ts`, saved choice in
 localStorage, otherwise Swedish browsers get Swedish and everyone else
 English. The quote email and number format follow the chosen language.
 
+## Model handoff protocol v1 (postMessage)
+
+Another site can hand a model straight to this quote tool instead of asking
+the visitor to download and re-upload it. brepia_viewer
+(<https://viewer.notydesign.se>) is the first sender; the protocol is generic
+so other senders can implement it the same way.
+
+Flow:
+
+1. The sender opens this site in a new window (`window.open`), keeping the
+   `Window` reference.
+2. When the quote tool has loaded and `window.opener` exists, it posts
+   `{ type: "brepia:print-service-ready", version: 1 }` to the opener
+   (targetOrigin `"*"` — the message carries no data).
+3. The sender answers by posting the model to this site's origin:
+
+   ```js
+   quoteWindow.postMessage(
+     {
+       type: "brepia:print-service-handoff",
+       version: 1,
+       file: {
+         name: "snake.3mf", // .3mf, .stl or .obj
+         mimeType: "model/3mf",
+         data: arrayBuffer, // the file contents, max 100 MB
+       },
+       model: {
+         name: "Flexible snake", // optional display name
+         sourceUrl: "https://viewer.notydesign.se/…", // optional
+       },
+     },
+     "https://weaf.github.io",
+   );
+   ```
+
+4. The quote tool validates the message (see below), loads the model exactly
+   like an upload, shows a notice that it was received, and acknowledges with
+   `{ type: "brepia:print-service-received", version: 1 }` posted back to the
+   sender's origin.
+
+Validation and origin rules:
+
+- A handoff is accepted **only** when `event.origin` is exactly
+  `https://viewer.notydesign.se`. Any other origin is ignored silently, as
+  are messages with the wrong `type`/`version`, a file name without a
+  `.3mf`/`.stl`/`.obj` extension, data that is not an `ArrayBuffer`, or data
+  that is empty or larger than 100 MB (the same limit as a manual upload).
+- Senders must post the handoff to this site's exact origin, never `"*"`,
+  so the model file cannot leak to another page that happens to occupy the
+  window. The ready message is the only one sent with `"*"`, because it
+  contains no data and the opener's origin is not known in advance.
+- Nothing is uploaded anywhere: the model moves between two browser windows
+  on the visitor's own machine and is sliced locally, like an upload.
+
+To allow another sender origin, add it to the allowlist in
+`src/lib/handoff.ts` (`HANDOFF_ORIGIN`) — deliberately a code change, not a
+runtime setting, so the set of trusted senders is reviewable in git history.
+
 ## Running locally
 
 ```sh
