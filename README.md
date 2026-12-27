@@ -38,6 +38,7 @@ the site's use of `three-slicer` would need to be reconsidered.
 ```sh
 bun install
 bun run dev      # http://localhost:3000
-bun run build
-bun run start
+bun run build:pages   # static SPA as deployed to GitHub Pages
+bun run typecheck     # after a build (generates the route tree)
+bun run test          # bun:test unit tests for the pricing logic
 ```
