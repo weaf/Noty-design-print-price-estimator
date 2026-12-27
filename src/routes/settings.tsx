@@ -291,7 +291,6 @@ function SettingsPage() {
               <div className="mt-4">
                 <Line label="Material" value={quote ? kr(quote.breakdown.materialSEK) : "—"} />
                 <Line label="Machine time" value={quote ? kr(quote.breakdown.machineSEK) : "—"} />
-                <Line label="Minimum charge" value={quote ? kr(quote.breakdown.minimumChargeSEK) : "—"} />
                 <div className="mt-3 flex items-baseline justify-between border-t border-white/10 pt-3">
                   <span className="text-sm text-zinc-400">Total</span>
                   <span className="text-2xl font-semibold tracking-tight text-white">

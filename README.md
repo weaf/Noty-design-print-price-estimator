@@ -12,7 +12,9 @@ and the Pages build in CI (`.github/workflows/ci.yml`).
 `prices.json` at the root of this repository is the live price file. The site fetches it
 (raw GitHub URL, 30-minute cache) and falls back to its shipped defaults if it cannot be
 read. **Committing a change to `prices.json` is what changes real prices** — the site's `/settings`
-page only previews print parameters — it saves nothing.
+page only previews print parameters — it saves nothing. The price is material
+(grams × kr/kg) plus machine time (hours × `machine.hourlyRate`), with no minimum
+charge (owner decision 2026-12-27).
 
 ## Fallback estimate calibration
 

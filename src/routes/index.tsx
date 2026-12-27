@@ -464,11 +464,6 @@ function Home() {
               hint={quote ? duration(quote.printSeconds) : ""}
               value={breakdown ? kr(breakdown.machineSEK) : "—"}
             />
-            <Line
-              label="Minimum charge"
-              hint={breakdown && breakdown.minimumChargeSEK > 0 ? "small orders have a minimum" : "not applied"}
-              value={breakdown ? kr(breakdown.minimumChargeSEK) : "—"}
-            />
 
             <div className="mt-4 flex items-baseline justify-between border-t border-white/10 pt-4">
               <span className="text-sm text-zinc-400">Total</span>

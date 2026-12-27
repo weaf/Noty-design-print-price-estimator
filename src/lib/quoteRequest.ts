@@ -26,7 +26,7 @@ export type QuoteRequestDetails = {
   filamentGrams: number;
   filamentMetres: number;
   printSeconds: number;
-  breakdown: { materialSEK: number; machineSEK: number; minimumChargeSEK: number; totalSEK: number };
+  breakdown: { materialSEK: number; machineSEK: number; totalSEK: number };
   methodLabel: string;
 };
 
@@ -60,9 +60,7 @@ export function quoteRequestBody(input: QuoteRequestInput): string {
     `Filament: ${grams(d.filamentGrams)} (${d.filamentMetres.toFixed(1).replace(".", ",")} m)`,
     `Print time: ${duration(d.printSeconds)}`,
     `Price shown on the site: ${kr(d.breakdown.totalSEK)}`,
-    `  material ${kr(d.breakdown.materialSEK)} + machine time ${kr(d.breakdown.machineSEK)} + minimum charge ${kr(
-      d.breakdown.minimumChargeSEK,
-    )}`,
+    `  material ${kr(d.breakdown.materialSEK)} + machine time ${kr(d.breakdown.machineSEK)}`,
     `How the numbers were made: ${d.methodLabel}`,
     "",
     `Please attach the model file (${input.modelName}) to this email.`,

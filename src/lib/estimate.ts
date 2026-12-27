@@ -35,7 +35,6 @@ export type Quote = {
   breakdown: {
     materialSEK: number;
     machineSEK: number;
-    minimumChargeSEK: number;
     totalSEK: number;
   };
 };
@@ -81,7 +80,7 @@ export type QuoteInput = {
  * extrusion widths just inside the surface, the remaining interior at
  * `infillPercent`, plus support material on overhangs. Time comes from that
  * extruded volume at the machine's effective flow rate, plus a fixed cost per
- * layer. Price is material + machine time, floored at the minimum order.
+ * layer. Price is material + machine time, with no minimum charge.
  */
 export function buildQuote(input: QuoteInput): Quote {
   const cfg = input.settings ?? defaultSettings;
@@ -137,8 +136,7 @@ export function buildQuote(input: QuoteInput): Quote {
 
   const materialSEK = round((filamentGrams / 1000) * material.pricePerKg);
   const machineSEK = round((printSeconds / 3600) * cfg.machine.hourlyRate);
-  const totalSEK = round(Math.max(cfg.minimumOrder, materialSEK + machineSEK));
-  const minimumChargeSEK = round(totalSEK - materialSEK - machineSEK);
+  const totalSEK = round(materialSEK + machineSEK);
 
   return {
     currency: cfg.currency,
@@ -161,7 +159,6 @@ export function buildQuote(input: QuoteInput): Quote {
     breakdown: {
       materialSEK,
       machineSEK,
-      minimumChargeSEK,
       totalSEK,
     },
   };
