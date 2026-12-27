@@ -10,8 +10,19 @@
  * volume, filament diameter) is written over it. The grams and print time come
  * back out of the G-code that slice produces.
  *
- * Every entry point returns null rather than throwing: the caller then falls back
- * to the geometry estimate, labelled as an estimate.
+ * Slicing never throws to the caller: it resolves with either the slice or a
+ * named failure reason, and the caller falls back to the geometry estimate,
+ * labelled as an estimate with the reason shown.
+ *
+ * Only one slice runs at a time and only the newest queued request is kept:
+ * the worker answers requests FIFO, so queueing every slider tick would make
+ * the final slice wait behind stale ones and blow the timeout. A superseded
+ * request resolves immediately with reason "superseded".
+ *
+ * The grams and seconds come from the kernel's own stats (filament_mm,
+ * time_estimate), and layers are discarded as they stream (onLayer) instead
+ * of being buffered and re-parsed from the assembled G-code — for a large
+ * model that G-code is tens of megabytes the quote never needs.
  */
 import type { Settings } from "./pricing.config";
 
@@ -39,6 +50,42 @@ export type BrowserSlice = {
   layers: number;
 };
 
+/** Why a slice did not happen, in terms the quote card can show. */
+export type SliceFailureReason =
+  | "timeout"
+  | "slicer-error"
+  | "no-preset"
+  | "empty-result"
+  | "unavailable"
+  | "superseded";
+
+export type SliceFailure = { reason: SliceFailureReason; detail?: string };
+
+export type SliceOutcome = { slice: BrowserSlice | null; failure: SliceFailure | null };
+
+const failed = (reason: SliceFailureReason, detail?: string): SliceOutcome => ({
+  slice: null,
+  failure: detail ? { reason, detail } : { reason },
+});
+
+/** Short plain-language explanation of a failure, for the quote card. */
+export function sliceFailureText(failure: SliceFailure): string {
+  switch (failure.reason) {
+    case "timeout":
+      return "the slicer timed out";
+    case "slicer-error":
+      return failure.detail ? `the slicer reported an error (${failure.detail})` : "the slicer reported an error";
+    case "no-preset":
+      return "no slicer preset matches this material";
+    case "empty-result":
+      return "the slicer returned no filament or time for this model";
+    case "unavailable":
+      return "the slicer could not start in this browser";
+    case "superseded":
+      return "a newer quote replaced this one";
+  }
+}
+
 type SlicerClient = Awaited<ReturnType<typeof makeClient>>;
 
 async function makeClient() {
@@ -48,7 +95,7 @@ async function makeClient() {
 
 let clientPromise: Promise<SlicerClient> | null = null;
 /** Built preset map, keyed by material plus the settings it was built from. */
-let settingsCache: { key: string; value: Promise<Record<string, unknown> | null> } | null = null;
+let settingsCache: { key: string; value: Promise<Record<string, unknown>> } | null = null;
 
 function getClient(): Promise<SlicerClient> {
   if (!clientPromise) {
@@ -111,7 +158,7 @@ function settingsKey(cfg: Settings, materialId: string): string {
   return JSON.stringify([materialId, overrides(cfg)]);
 }
 
-async function buildSettings(cfg: Settings, materialId: string): Promise<Record<string, unknown> | null> {
+async function buildSettings(cfg: Settings, materialId: string): Promise<Record<string, unknown>> {
   const s = await import("three-slicer/settings");
   const [processes, filaments] = await Promise.all([s.processPresets(), s.filamentPresets()]);
 
@@ -124,77 +171,144 @@ async function buildSettings(cfg: Settings, materialId: string): Promise<Record<
     (wanted && filaments.listFor(PRINTER_PROFILE).some((f) => f.name === wanted) ? wanted : null) ??
     filaments.listFor(PRINTER_PROFILE).find((f) => family && f.type === family)?.name ??
     null;
-  if (!filamentName) return null;
+  if (!filamentName) throw new Error(`no filament preset for material "${materialId}"`);
 
   settings = s.applyPreset(settings, filaments.settingsFor(filamentName), filaments.keys);
   // The owner's own settings win over every bundled preset value.
   return { ...settings, ...overrides(cfg) } as Record<string, unknown>;
 }
 
-function settingsFor(cfg: Settings, materialId: string): Promise<Record<string, unknown> | null> {
+function settingsFor(cfg: Settings, materialId: string): Promise<Record<string, unknown>> {
   const key = settingsKey(cfg, materialId);
   if (settingsCache?.key === key) return settingsCache.value;
-  const value = buildSettings(cfg, materialId).catch(() => null);
+  const value = buildSettings(cfg, materialId);
   settingsCache = { key, value };
+  // A failed preset build must not poison the cache for the next attempt.
+  value.catch(() => {
+    if (settingsCache?.value === value) settingsCache = null;
+  });
   return value;
 }
 
 /**
- * Slice a binary STL in the browser and read grams and print time back out of
- * the G-code. `settings` is the live prices.json, so its print settings and the
- * chosen material's density are what the slice is made with.
+ * Slice a binary STL in the browser and read grams and print time back from
+ * the kernel's stats. `settings` is the live prices.json, so its print
+ * settings and the chosen material's density are what the slice is made with.
+ *
+ * Latest-wins: while a slice runs, at most one further request is queued and
+ * a newer call supersedes it, so the worker never chews through stale quotes.
  */
-export async function sliceInBrowser(
+export function sliceInBrowser(
   stl: ArrayBuffer,
   settings: Settings,
   materialId: string,
-): Promise<BrowserSlice | null> {
-  if (typeof window === "undefined" || !stl.byteLength) return null;
+): Promise<SliceOutcome> {
+  if (typeof window === "undefined" || !stl.byteLength) {
+    return Promise.resolve(failed("unavailable"));
+  }
+  return new Promise<SliceOutcome>((resolve) => {
+    const request: QueuedSlice = { stl, settings, materialId, resolve };
+    if (sliceRunning) {
+      queuedSlice?.resolve(failed("superseded"));
+      queuedSlice = request;
+      return;
+    }
+    void runSlice(request);
+  });
+}
+
+type QueuedSlice = {
+  stl: ArrayBuffer;
+  settings: Settings;
+  materialId: string;
+  resolve: (outcome: SliceOutcome) => void;
+};
+
+let sliceRunning = false;
+let queuedSlice: QueuedSlice | null = null;
+
+async function runSlice(request: QueuedSlice): Promise<void> {
+  sliceRunning = true;
+  try {
+    request.resolve(await sliceOnce(request.stl, request.settings, request.materialId));
+  } catch (err) {
+    request.resolve(failed("slicer-error", err instanceof Error ? err.message : String(err)));
+  } finally {
+    sliceRunning = false;
+    const next = queuedSlice;
+    queuedSlice = null;
+    if (next) void runSlice(next);
+  }
+}
+
+async function sliceOnce(
+  stl: ArrayBuffer,
+  settings: Settings,
+  materialId: string,
+): Promise<SliceOutcome> {
   const densityGcm3 =
     settings.materials.find((material) => material.id === materialId)?.densityGcm3 ??
     settings.materials[0]?.densityGcm3 ??
     1.24;
+
+  let preset: Record<string, unknown>;
+  let settingsApi: typeof import("three-slicer/settings");
   try {
-    const [preset, settingsApi, gcodeApi] = await Promise.all([
+    [preset, settingsApi] = await Promise.all([
       settingsFor(settings, materialId),
       import("three-slicer/settings"),
-      import("three-slicer-viewer/gcode"),
     ]);
-    if (!preset) return null;
+  } catch (err) {
+    return failed("no-preset", err instanceof Error ? err.message : String(err));
+  }
 
-    const params = settingsApi.deriveKernelParams(preset) as Record<string, unknown>;
-    const diameter = Number(params.filament_diameter) || 1.75;
-    const client = await getClient();
+  const params = settingsApi.deriveKernelParams(preset) as Record<string, unknown>;
+  const diameter = Number(params.filament_diameter) || 1.75;
 
-    const result = await Promise.race([
-      client.slice(stl, params),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), SLICE_TIMEOUT_MS)),
+  let client: SlicerClient;
+  try {
+    client = await getClient();
+  } catch (err) {
+    return failed("unavailable", err instanceof Error ? err.message : String(err));
+  }
+
+  const TIMEOUT = Symbol("slice-timeout");
+  let result: Awaited<ReturnType<SlicerClient["slice"]>> | typeof TIMEOUT;
+  try {
+    result = await Promise.race([
+      // Discard layers as they stream: the quote needs only the kernel stats,
+      // and buffering a large model's layers/G-code can exhaust the tab.
+      client.slice(stl, params, { onLayer: () => {} }),
+      new Promise<typeof TIMEOUT>((resolve) => setTimeout(() => resolve(TIMEOUT), SLICE_TIMEOUT_MS)),
     ]);
-    if (!result || result.error || !result.gcode) {
-      if (!result) resetClient();
-      return null;
-    }
+  } catch (err) {
+    return failed("slicer-error", err instanceof Error ? err.message : String(err));
+  }
+  if (result === TIMEOUT) {
+    // The worker is still busy in WASM and cannot be reused.
+    resetClient();
+    return failed("timeout", `no result within ${Math.round(SLICE_TIMEOUT_MS / 1000)} s`);
+  }
+  if (result.error) return failed("slicer-error", String(result.error));
 
-    // The figures come from the G-code itself: the extruded length is summed out
-    // of the E moves, the seconds are the kernel's motion estimate for those moves.
-    const parsed = gcodeApi.parseGcode(result.gcode, { filamentDiameter: diameter });
-    const filamentMm = parsed.stats.filament_mm;
-    const seconds = Number(result.stats.time_estimate);
-    if (!Number.isFinite(filamentMm) || filamentMm <= 0) return null;
-    if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  const filamentMm = Number(result.stats?.filament_mm);
+  const seconds = Number(result.stats?.time_estimate);
+  if (!Number.isFinite(filamentMm) || filamentMm <= 0 || !Number.isFinite(seconds) || seconds <= 0) {
+    return failed("empty-result");
+  }
 
-    const extrudedMm3 = filamentMm * Math.PI * (diameter / 2) ** 2;
-    const grams = (extrudedMm3 / 1000) * densityGcm3;
-    if (!Number.isFinite(grams) || grams <= 0) return null;
+  const extrudedMm3 = filamentMm * Math.PI * (diameter / 2) ** 2;
+  const grams = (extrudedMm3 / 1000) * densityGcm3;
+  if (!Number.isFinite(grams) || grams <= 0) return failed("empty-result");
 
-    return {
+  return {
+    slice: {
       grams,
       metres: filamentMm / 1000,
       seconds,
       slicer: BROWSER_SLICER_NAME,
-      layers: parsed.stats.layers,
-    };
-  } catch {
-    return null;
-  }
+      layers: Number(result.stats?.layers) || 0,
+    },
+    failure: null,
+  };
 }

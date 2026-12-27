@@ -77,7 +77,7 @@ function Home() {
         // fall back on: this is the whole slicer.
         try {
           const { sliceInBrowser } = await import("~/lib/slicer.browser");
-          const sliced = await sliceInBrowser(stl, settings, chosenMaterial);
+          const { slice: sliced } = await sliceInBrowser(stl, settings, chosenMaterial);
           if (token !== sliceToken.current) return;
           if (sliced) {
             setSlicedInBrowser(true);

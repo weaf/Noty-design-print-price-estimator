@@ -69,6 +69,8 @@ export type QuoteInput = {
   scalePercent?: number;
   /** real slicer output; when present it replaces the geometry-derived numbers */
   sliced?: { grams: number; metres: number; seconds: number; slicer: string } | null;
+  /** why there is no slice, shown with the estimate label when sliced is absent */
+  estimateReason?: string | null;
 };
 
 /**
@@ -143,7 +145,11 @@ export function buildQuote(input: QuoteInput): Quote {
     material: { id: material.id, name: material.name, pricePerKg: material.pricePerKg },
     scalePercent,
     method: sliced ? "slicer" : "estimate",
-    methodLabel: sliced ? `${sliced.slicer} slice` : "Geometry estimate",
+    methodLabel: sliced
+      ? `${sliced.slicer} slice`
+      : input.estimateReason
+        ? `Geometry estimate — ${input.estimateReason}`
+        : "Geometry estimate",
     dimensionsMm: {
       widthMm: round(scaled.widthMm, 1),
       depthMm: round(scaled.depthMm, 1),

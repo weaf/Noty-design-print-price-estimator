@@ -131,7 +131,7 @@ function SettingsPage() {
         let result: BrowserSlice | null = null;
         try {
           const { sliceInBrowser } = await import("~/lib/slicer.browser");
-          result = await sliceInBrowser(stl, draftRef.current, materialId);
+          result = (await sliceInBrowser(stl, draftRef.current, materialId)).slice;
         } catch {
           result = null;
         }
