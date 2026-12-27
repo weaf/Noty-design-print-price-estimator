@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import type { Quote } from "~/lib/estimate";
 import {
+  QUOTE_REQUEST_CC_EMAIL,
   QUOTE_REQUEST_EMAIL,
   quoteRequestBody,
   quoteRequestMailto,
@@ -50,7 +51,7 @@ export function QuoteRequestForm({
     },
   };
 
-  const clipboardText = `To: ${QUOTE_REQUEST_EMAIL}\nSubject: ${quoteRequestSubject(input)}\n\n${quoteRequestBody(input)}`;
+  const clipboardText = `To: ${QUOTE_REQUEST_EMAIL}\nCc: ${QUOTE_REQUEST_CC_EMAIL}\nSubject: ${quoteRequestSubject(input)}\n\n${quoteRequestBody(input)}`;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -151,7 +152,8 @@ export function QuoteRequestForm({
           <p className="text-xs font-medium text-amber-200">If your mail app did not open</p>
           <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">
             Copy the request and send it to{" "}
-            <span className="font-medium text-zinc-200">{QUOTE_REQUEST_EMAIL}</span> from any email app, attaching{" "}
+            <span className="font-medium text-zinc-200">{QUOTE_REQUEST_EMAIL}</span> (cc{" "}
+            <span className="font-medium text-zinc-200">{QUOTE_REQUEST_CC_EMAIL}</span>) from any email app, attaching{" "}
             <span className="text-zinc-300">{modelName}</span>. Nothing has been sent yet.
           </p>
           <button

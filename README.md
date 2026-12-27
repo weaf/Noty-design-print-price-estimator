@@ -1,15 +1,20 @@
 # Noty Print Lab — print price estimator
 
-Source for the notydesign.se 3D-printing quote site: upload or pick a model, preview it in
-3D, and get a price in SEK before ordering. Built with TanStack Start (React + Vite +
-Tailwind).
+Source for the Noty Print Lab 3D-printing quote site
+(<https://weaf.github.io/Noty-design-print-price-estimator/>): upload or pick a model,
+preview it in 3D, and get a price in SEK before ordering. Built with TanStack Start
+(React + Vite + Tailwind) and deployed as a static SPA to GitHub Pages on every push to
+`main` (`.github/workflows/deploy-pages.yml`); pull requests run typecheck, unit tests
+and the Pages build in CI (`.github/workflows/ci.yml`).
 
 ## Prices live in `prices.json`
 
 `prices.json` at the root of this repository is the live price file. The site fetches it
 (raw GitHub URL, 30-minute cache) and falls back to its shipped defaults if it cannot be
 read. **Committing a change to `prices.json` is what changes real prices** — the site's `/settings`
-page only previews print parameters — it saves nothing.
+page only previews print parameters — it saves nothing. The price is material
+(grams × kr/kg) plus machine time (hours × `machine.hourlyRate`), with no minimum
+charge (owner decision 2026-12-27).
 
 ## Fallback estimate calibration
 
@@ -23,8 +28,8 @@ implied 2,7–3,6 mm³/s; see the comment on `effectiveFlowMm3s` in
 ## Licence obligation: three-slicer is AGPL-3.0
 
 Estimation uses [`three-slicer`](https://www.npmjs.com/package/three-slicer), the OrcaSlicer
-port compiled to WebAssembly, together with `three-slicer-viewer`. Both are **AGPL-3.0**
-licensed.
+port compiled to WebAssembly (which in turn depends on `three-slicer-viewer`). Both are
+**AGPL-3.0** licensed.
 
 Offering this site to the public over a network therefore obliges us to offer the complete
 corresponding source of the program — including any modifications we make to those

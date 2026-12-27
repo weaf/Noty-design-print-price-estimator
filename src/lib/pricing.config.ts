@@ -73,7 +73,6 @@ export type Settings = {
   };
   /** the printer's build volume, mm — fed to the slicer as its printable area */
   buildVolume: { xMm: number; yMm: number; zMm: number };
-  minimumOrder: number;
 };
 
 /** The shipped values: what a page with no prices.json falls back to. Kept in
@@ -107,7 +106,6 @@ export const defaultSettings: Settings = {
     travelSpeedMmS: 150,
   },
   buildVolume: { xMm: 270, yMm: 270, zMm: 270 },
-  minimumOrder: 50,
 };
 
 const num = (value: unknown, fallback: number) =>
@@ -178,7 +176,6 @@ export function normaliseSettings(raw: unknown): Settings {
       yMm: num(build.yMm, d.buildVolume.yMm),
       zMm: num(build.zMm, d.buildVolume.zMm),
     },
-    minimumOrder: num(source.minimumOrder, d.minimumOrder),
   };
 }
 

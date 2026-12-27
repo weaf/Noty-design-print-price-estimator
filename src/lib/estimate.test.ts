@@ -10,7 +10,7 @@ const sample = (id: string) => {
 };
 
 describe("price formula", () => {
-  test("material + machine time, no minimum when above it", () => {
+  test("material + machine time", () => {
     const quote = buildQuote({
       metrics: sample("cube").metrics,
       materialId: "pla",
@@ -19,16 +19,21 @@ describe("price formula", () => {
     expect(quote.method).toBe("slicer");
     expect(quote.breakdown.materialSEK).toBe(100); // 1 kg PLA at 100 kr/kg
     expect(quote.breakdown.machineSEK).toBe(15); // 1 h at 15 kr/h
-    expect(quote.breakdown.minimumChargeSEK).toBe(0);
     expect(quote.breakdown.totalSEK).toBe(115);
   });
 
-  test("small quotes floor at the 50 kr minimum and the parts sum to it", () => {
-    const quote = buildQuote({ metrics: sample("cylinder").metrics, materialId: "pla" });
-    const { materialSEK, machineSEK, minimumChargeSEK, totalSEK } = quote.breakdown;
-    expect(totalSEK).toBe(50);
-    expect(materialSEK + machineSEK + minimumChargeSEK).toBeCloseTo(totalSEK, 2);
-    expect(minimumChargeSEK).toBeGreaterThan(0);
+  test("small quotes have no minimum charge (owner decision 2026-12-27)", () => {
+    // Real slice of the cylinder sample: 17,8 g, 1 h 7 min.
+    const quote = buildQuote({
+      metrics: sample("cylinder").metrics,
+      materialId: "pla",
+      sliced: { grams: 17.8, metres: 6.0, seconds: 4020, slicer: "Test" },
+    });
+    const { materialSEK, machineSEK, totalSEK } = quote.breakdown;
+    expect(materialSEK).toBe(1.78); // 17,8 g PLA at 100 kr/kg
+    expect(machineSEK).toBe(16.75); // 1 h 7 min at 15 kr/h
+    expect(totalSEK).toBe(18.53);
+    expect(totalSEK).toBeLessThan(50);
   });
 
   test("estimate label carries the reason there is no slice", () => {
@@ -75,7 +80,6 @@ describe("shipped defaults match live prices.json", () => {
     expect(byId.petg?.densityGcm3).toBe(1.24);
     expect(byId.tpu?.pricePerKg).toBe(450);
     expect(defaultSettings.machine.hourlyRate).toBe(15);
-    expect(defaultSettings.minimumOrder).toBe(50);
   });
 
   test("normaliseSettings falls back to defaults on junk", () => {
