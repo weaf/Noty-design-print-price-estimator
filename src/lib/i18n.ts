@@ -75,6 +75,7 @@ const en = {
   "method.sliced": "{slicer} slice",
   "method.estimate": "Geometry estimate",
   "method.estimateReason": "Geometry estimate — {reason}",
+  "failure.tooLarge": "the model does not fit the build volume in this orientation",
   "failure.timeout": "the slicer timed out",
   "failure.slicerError": "the slicer reported an error",
   "failure.slicerErrorDetail": "the slicer reported an error ({detail})",
@@ -152,7 +153,7 @@ const en = {
   "email.filament": "Filament: {grams} ({metres} m)",
   "email.printTime": "Print time: {duration}",
   "email.price": "Price shown on the site: {price}",
-  "email.breakdown": "  material {material} + machine time {machine}",
+  "email.breakdown": "  material {material} + machine time {machine} ({rate} kr/h)",
   "email.filamentColour": "  {colour}: {grams} ({metres} m) — {price}",
   "email.purge": "  of which prime tower / purge: {grams}",
   "email.splitEstimated": "  (colour split estimated from coloured surface area)",
@@ -230,6 +231,7 @@ const sv: Record<MessageKey, string> = {
   "method.sliced": "Slicad med {slicer}",
   "method.estimate": "Geometriuppskattning",
   "method.estimateReason": "Geometriuppskattning — {reason}",
+  "failure.tooLarge": "modellen ryms inte i byggvolymen i den här orienteringen",
   "failure.timeout": "slicern tog för lång tid",
   "failure.slicerError": "slicern rapporterade ett fel",
   "failure.slicerErrorDetail": "slicern rapporterade ett fel ({detail})",
@@ -308,7 +310,7 @@ const sv: Record<MessageKey, string> = {
   "email.filament": "Filament: {grams} ({metres} m)",
   "email.printTime": "Utskriftstid: {duration}",
   "email.price": "Pris som visades på sajten: {price}",
-  "email.breakdown": "  material {material} + maskintid {machine}",
+  "email.breakdown": "  material {material} + maskintid {machine} ({rate} kr/h)",
   "email.filamentColour": "  {colour}: {grams} ({metres} m) — {price}",
   "email.purge": "  varav prime tower / purge: {grams}",
   "email.splitEstimated": "  (färgfördelningen är uppskattad från färgad yta)",
@@ -339,6 +341,8 @@ export function failureText(lang: Lang, reason: string | null | undefined): stri
   const [code, ...rest] = reason.split(":");
   const detail = rest.join(":");
   switch (code) {
+    case "too-large":
+      return t(lang, "failure.tooLarge");
     case "timeout":
       return t(lang, "failure.timeout");
     case "slicer-error":
@@ -381,6 +385,14 @@ export function dec(lang: Lang, value: number, digits = 1): string {
 
 export function kr(lang: Lang, value: number): string {
   return `${dec(lang, value, 2)} kr`;
+}
+
+/** A rate like 15 or 12,5 — no trailing zeros. */
+export function rateText(lang: Lang, value: number): string {
+  return new Intl.NumberFormat(locale(lang), {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  }).format(value);
 }
 
 export function gramsText(lang: Lang, value: number): string {

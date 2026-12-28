@@ -25,7 +25,7 @@ export type Material = {
   name: string;
   /** g per cm³ */
   densityGcm3: number;
-  /** what the owner pays for filament */
+  /** what the customer is charged per kg of filament */
   pricePerKg: number;
 };
 
@@ -81,9 +81,8 @@ export const defaultSettings: Settings = {
   version: PRICES_JSON_VERSION,
   currency: "SEK",
   materials: [
-    { id: "pla", name: "PLA", densityGcm3: 1.24, pricePerKg: 100 },
-    { id: "petg", name: "PETG", densityGcm3: 1.24, pricePerKg: 100 },
-    { id: "tpu", name: "TPU", densityGcm3: 1.21, pricePerKg: 450 },
+    { id: "pla", name: "PLA", densityGcm3: 1.24, pricePerKg: 120 },
+    { id: "petg", name: "PETG", densityGcm3: 1.24, pricePerKg: 120 },
   ],
   filamentDiameterMm: 1.75,
   print: {
@@ -139,7 +138,7 @@ export function normaliseSettings(raw: unknown): Settings {
       id,
       name,
       densityGcm3: num(m.densityGcm3, 1.24),
-      pricePerKg: num(m.pricePerKg, d.materials[0]?.pricePerKg ?? 100),
+      pricePerKg: num(m.pricePerKg, d.materials[0]?.pricePerKg ?? 120),
     });
   }
 

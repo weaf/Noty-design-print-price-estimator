@@ -6,7 +6,7 @@ import { buildQuote, type Quote } from "~/lib/estimate";
 import { cachedPrices, loadPrices } from "~/lib/prices";
 import type { Settings } from "~/lib/pricing.config";
 import { MeshParseError, parseMeshFile, sampleModels, toBinaryStl, type ParsedMesh } from "~/lib/mesh";
-import { dec, durationText, failureText, gramsText, kr, methodText, type MessageKey } from "~/lib/i18n";
+import { dec, durationText, failureText, gramsText, kr, methodText, rateText, type MessageKey } from "~/lib/i18n";
 import { LanguageSwitcher, useLanguage } from "~/components/language";
 import { installHandoffListener, type HandoffModel } from "~/lib/handoff";
 
@@ -81,26 +81,38 @@ function Home() {
           ? target.colors.palette.map((hex, i) => ({ hex, share: target.colors!.areaShare[i] ?? 0 }))
           : null;
         try {
-          const { sliceInBrowser } = await import("~/lib/slicer.browser");
-          const outcome = await sliceInBrowser(stl, settings, chosenMaterial, target.colors?.paint);
-          if (token !== sliceToken.current) return;
-          if (outcome.slice) {
-            setQuote(
-              buildQuote({
-                metrics: target.metrics,
-                settings,
-                materialId: chosenMaterial,
-                scalePercent: scale,
-                sliced: outcome.slice,
-                colors,
-              }),
-            );
-            return;
+          const { sliceInBrowser, exceedsBuildVolume } = await import("~/lib/slicer.browser");
+          // A plate larger than the build volume cannot be printed as one
+          // piece, and slicing it only burns minutes before the timeout —
+          // go straight to the labelled estimate with the reason named.
+          const scaledDims = {
+            widthMm: target.metrics.widthMm * (scale / 100),
+            depthMm: target.metrics.depthMm * (scale / 100),
+            heightMm: target.metrics.heightMm * (scale / 100),
+          };
+          if (exceedsBuildVolume(scaledDims, settings.buildVolume)) {
+            estimateReason = "too-large";
+          } else {
+            const outcome = await sliceInBrowser(stl, settings, chosenMaterial, target.colors?.paint);
+            if (token !== sliceToken.current) return;
+            if (outcome.slice) {
+              setQuote(
+                buildQuote({
+                  metrics: target.metrics,
+                  settings,
+                  materialId: chosenMaterial,
+                  scalePercent: scale,
+                  sliced: outcome.slice,
+                  colors,
+                }),
+              );
+              return;
+            }
+            if (outcome.failure)
+              estimateReason = outcome.failure.detail
+                ? `${outcome.failure.reason}:${outcome.failure.detail}`
+                : outcome.failure.reason;
           }
-          if (outcome.failure)
-            estimateReason = outcome.failure.detail
-              ? `${outcome.failure.reason}:${outcome.failure.detail}`
-              : outcome.failure.reason;
         } catch {
           estimateReason = "unavailable";
         }
@@ -505,7 +517,11 @@ function Home() {
           <div className={`mt-6 border-t border-white/5 px-6 pt-5 transition-opacity ${loadingQuote ? "opacity-50" : ""}`}>
             <Line
               label={t("line.material")}
-              hint={quote ? `${gramsText(lang, quote.filamentGrams)} ${quote.material.name}` : chosenMaterial?.name ?? ""}
+              hint={
+                quote
+                  ? `${gramsText(lang, quote.filamentGrams)} ${quote.material.name} × ${rateText(lang, quote.material.pricePerKg)} kr/kg`
+                  : chosenMaterial?.name ?? ""
+              }
               value={breakdown ? kr(lang, breakdown.materialSEK) : "—"}
             />
             {quote && quote.filaments.length > 1 && (
@@ -538,7 +554,11 @@ function Home() {
             )}
             <Line
               label={t("line.machineTime")}
-              hint={quote ? durationText(quote.printSeconds) : ""}
+              hint={
+                quote && breakdown
+                  ? `${durationText(quote.printSeconds)} × ${rateText(lang, breakdown.machineHourlyRate)} kr/h`
+                  : ""
+              }
               value={breakdown ? kr(lang, breakdown.machineSEK) : "—"}
             />
 

@@ -6,19 +6,13 @@
       "id": "pla",
       "name": "PLA",
       "densityGcm3": 1.24,
-      "pricePerKg": 100
+      "pricePerKg": 120
     },
     {
       "id": "petg",
       "name": "PETG",
       "densityGcm3": 1.24,
-      "pricePerKg": 100
-    },
-    {
-      "id": "tpu",
-      "name": "TPU",
-      "densityGcm3": 1.21,
-      "pricePerKg": 450
+      "pricePerKg": 120
     }
   ],
   "filamentDiameterMm": 1.75,

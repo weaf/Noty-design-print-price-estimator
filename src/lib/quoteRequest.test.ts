@@ -15,13 +15,13 @@ const input: QuoteRequestInput = {
   message: "Blå, tack.",
   details: {
     materialName: "PLA",
-    pricePerKg: 100,
+    pricePerKg: 120,
     scalePercent: 100,
     dimensionsMm: { widthMm: 60, depthMm: 60, heightMm: 40 },
     filamentGrams: 17.8,
     filamentMetres: 6.0,
     printSeconds: 4020,
-    breakdown: { materialSEK: 1.78, machineSEK: 16.75, totalSEK: 18.53 },
+    breakdown: { materialSEK: 2.14, machineSEK: 16.75, totalSEK: 18.89, machineHourlyRate: 15 },
     methodLabel: "OrcaSlicer slice",
   },
 };
@@ -40,7 +40,8 @@ describe("quote request mailto", () => {
     expect(params.get("cc")).toBe("tonyjadi@muse.ai");
     expect(params.get("subject")).toBe(quoteRequestSubject(input));
     expect(params.get("body")).toBe(quoteRequestBody(input));
-    expect(params.get("body")).toContain("Price shown on the site: 18.53 kr");
+    expect(params.get("body")).toContain("Price shown on the site: 18.89 kr");
+    expect(params.get("body")).toContain("machine time 16.75 kr (15 kr/h)");
     expect(params.get("body")).not.toContain("minimum");
   });
 });

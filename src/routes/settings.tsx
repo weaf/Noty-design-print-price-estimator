@@ -5,7 +5,7 @@ import { sampleModels, toBinaryStl } from "~/lib/mesh";
 import type { BrowserSlice } from "~/lib/slicer.browser";
 import { cachedPrices, loadPrices, pricesFetchedAt } from "~/lib/prices";
 import { PRICES_CACHE_MINUTES, normaliseSettings, type Settings } from "~/lib/pricing.config";
-import { dec, durationText, failureText, gramsText, kr, methodText, type MessageKey } from "~/lib/i18n";
+import { dec, durationText, failureText, gramsText, kr, methodText, rateText, type MessageKey } from "~/lib/i18n";
 import { LanguageSwitcher, useLanguage } from "~/components/language";
 
 export const Route = createFileRoute("/settings")({
@@ -280,8 +280,16 @@ function SettingsPage() {
               </div>
 
               <div className="mt-4">
-                <Line label={t("line.material")} value={quote ? kr(lang, quote.breakdown.materialSEK) : "—"} />
-                <Line label={t("line.machineTime")} value={quote ? kr(lang, quote.breakdown.machineSEK) : "—"} />
+                <Line
+                  label={t("line.material")}
+                  hint={quote ? `${gramsText(lang, quote.filamentGrams)} × ${rateText(lang, quote.material.pricePerKg)} kr/kg` : ""}
+                  value={quote ? kr(lang, quote.breakdown.materialSEK) : "—"}
+                />
+                <Line
+                  label={t("line.machineTime")}
+                  hint={quote ? `${durationText(quote.printSeconds)} × ${rateText(lang, quote.breakdown.machineHourlyRate)} kr/h` : ""}
+                  value={quote ? kr(lang, quote.breakdown.machineSEK) : "—"}
+                />
                 <div className="mt-3 flex items-baseline justify-between border-t border-white/10 pt-3">
                   <span className="text-sm text-zinc-400">{t("line.total")}</span>
                   <span className="text-2xl font-semibold tracking-tight text-white">
@@ -357,10 +365,13 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-function Line({ label, value }: { label: string; value: string }) {
+function Line({ label, hint, value }: { label: string; hint?: string; value: string }) {
   return (
     <div className="flex items-baseline justify-between gap-4 py-1.5">
-      <p className="text-sm text-zinc-300">{label}</p>
+      <div className="min-w-0">
+        <p className="text-sm text-zinc-300">{label}</p>
+        {hint ? <p className="truncate text-[11px] text-zinc-500">{hint}</p> : null}
+      </div>
       <p className="shrink-0 text-sm tabular-nums text-zinc-100">{value}</p>
     </div>
   );

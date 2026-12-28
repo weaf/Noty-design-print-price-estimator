@@ -16,9 +16,10 @@ export type MeshMetrics = {
 export type QuoteMethod = "slicer" | "estimate";
 
 /**
- * What the customer sees. Deliberately carries no print settings and no rates —
- * only the chosen material's name and price per kg, the numbers on the quote and
- * the resulting price components.
+ * What the customer sees. Deliberately carries no print settings — only the
+ * chosen material's name and price per kg, the machine's hourly rate, the
+ * numbers on the quote and the resulting price components, so the breakdown
+ * can show both rates next to their totals.
  */
 export type Quote = {
   currency: string;
@@ -52,6 +53,8 @@ export type Quote = {
     materialSEK: number;
     machineSEK: number;
     totalSEK: number;
+    /** machine time rate behind machineSEK, kr/h, from prices.json */
+    machineHourlyRate: number;
   };
 };
 
@@ -239,6 +242,7 @@ export function buildQuote(input: QuoteInput): Quote {
       materialSEK,
       machineSEK,
       totalSEK,
+      machineHourlyRate: cfg.machine.hourlyRate,
     },
   };
 }

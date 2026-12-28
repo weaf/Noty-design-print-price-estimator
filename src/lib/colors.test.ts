@@ -153,13 +153,13 @@ describe("per-filament pricing", () => {
       },
     });
     expect(quote.filaments).toEqual([
-      { hex: "#FF0000", grams: 30, metres: 10, materialSEK: 3 },
-      { hex: "#0000FF", grams: 10, metres: 3.4, materialSEK: 1 },
+      { hex: "#FF0000", grams: 30, metres: 10, materialSEK: 3.6 },
+      { hex: "#0000FF", grams: 10, metres: 3.4, materialSEK: 1.2 },
     ]);
     expect(quote.filaments.reduce((s, f) => s + f.materialSEK, 0)).toBe(quote.breakdown.materialSEK);
     expect(quote.filamentSplitEstimated).toBe(false);
     expect(quote.purgeGrams).toBe(2.5);
-    expect(quote.breakdown.totalSEK).toBe(19); // 4 material + 15 machine
+    expect(quote.breakdown.totalSEK).toBe(19.8); // 4,80 material at 120 kr/kg + 15 machine
   });
 
   test("without per-tool grams the split is area-distributed and labelled", () => {
@@ -178,7 +178,7 @@ describe("per-filament pricing", () => {
       sliced: { grams: 17.8, metres: 6, seconds: 4020, slicer: "Test" },
     });
     expect(quote.filaments).toEqual([]);
-    expect(quote.breakdown.totalSEK).toBe(18.53);
+    expect(quote.breakdown.totalSEK).toBe(18.89);
   });
 });
 
@@ -190,16 +190,16 @@ describe("quote email colour split", () => {
     message: "",
     details: {
       materialName: "PLA",
-      pricePerKg: 100,
+      pricePerKg: 120,
       scalePercent: 100,
       dimensionsMm: { widthMm: 40, depthMm: 20, heightMm: 20 },
       filamentGrams: 40,
       filamentMetres: 13.4,
       printSeconds: 3600,
-      breakdown: { materialSEK: 4, machineSEK: 15, totalSEK: 19 },
+      breakdown: { materialSEK: 4.8, machineSEK: 15, totalSEK: 19.8, machineHourlyRate: 15 },
       filaments: [
-        { hex: "#FF0000", grams: 30, metres: 10, materialSEK: 3 },
-        { hex: "#0000FF", grams: 10, metres: 3.4, materialSEK: 1 },
+        { hex: "#FF0000", grams: 30, metres: 10, materialSEK: 3.6 },
+        { hex: "#0000FF", grams: 10, metres: 3.4, materialSEK: 1.2 },
       ],
       purgeGrams: 2.5,
       methodLabel: "OrcaSlicer slice",
@@ -208,15 +208,15 @@ describe("quote email colour split", () => {
 
   test("Swedish body lists colour, grams and price per colour, CC kept", () => {
     const body = quoteRequestBody(input, "sv");
-    expect(body).toContain("#FF0000: 30,0 g (10,0 m) — 3,00 kr");
-    expect(body).toContain("#0000FF: 10,0 g (3,4 m) — 1,00 kr");
+    expect(body).toContain("#FF0000: 30,0 g (10,0 m) — 3,60 kr");
+    expect(body).toContain("#0000FF: 10,0 g (3,4 m) — 1,20 kr");
     expect(body).toContain("varav prime tower / purge: 2,5 g");
     expect(quoteRequestMailto(input, "sv")).toContain(`cc=${encodeURIComponent("tonyjadi@muse.ai")}`);
   });
 
   test("English body lists the split too", () => {
     const body = quoteRequestBody(input, "en");
-    expect(body).toContain("#FF0000: 30.0 g (10.0 m) — 3.00 kr");
+    expect(body).toContain("#FF0000: 30.0 g (10.0 m) — 3.60 kr");
     expect(body).toContain("of which prime tower / purge: 2.5 g");
   });
 });

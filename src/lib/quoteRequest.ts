@@ -6,7 +6,7 @@
  * the assistant's mailbox is CC'd (owner decision 2026-12-27) so it can help
  * analyse requests. The customer sees both addresses in their mail client.
  */
-import { dec, durationText, gramsText, kr, t, type Lang } from "./i18n";
+import { dec, durationText, gramsText, kr, rateText, t, type Lang } from "./i18n";
 
 export const QUOTE_REQUEST_EMAIL = "sakrofag@gmail.com";
 
@@ -31,7 +31,7 @@ export type QuoteRequestDetails = {
   filamentGrams: number;
   filamentMetres: number;
   printSeconds: number;
-  breakdown: { materialSEK: number; machineSEK: number; totalSEK: number };
+  breakdown: { materialSEK: number; machineSEK: number; totalSEK: number; machineHourlyRate: number };
   /** per-colour split when the model is coloured; hex null = other colours */
   filaments?: { hex: string | null; grams: number; metres: number; materialSEK: number }[];
   filamentSplitEstimated?: boolean;
@@ -66,7 +66,11 @@ export function quoteRequestBody(input: QuoteRequestInput, lang: Lang = "en"): s
     t(lang, "email.filament", { grams: gramsText(lang, d.filamentGrams), metres: dec(lang, d.filamentMetres) }),
     t(lang, "email.printTime", { duration: durationText(d.printSeconds) }),
     t(lang, "email.price", { price: kr(lang, d.breakdown.totalSEK) }),
-    t(lang, "email.breakdown", { material: kr(lang, d.breakdown.materialSEK), machine: kr(lang, d.breakdown.machineSEK) }),
+    t(lang, "email.breakdown", {
+      material: kr(lang, d.breakdown.materialSEK),
+      machine: kr(lang, d.breakdown.machineSEK),
+      rate: rateText(lang, d.breakdown.machineHourlyRate),
+    }),
     ...((d.filaments?.length ?? 0) > 1
       ? [
           ...d.filaments!.map((f) =>
