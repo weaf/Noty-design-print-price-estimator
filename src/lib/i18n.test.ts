@@ -53,6 +53,8 @@ describe("method and failure labels", () => {
     expect(methodText("sv", { method: "estimate", estimateReason: "timeout" })).toContain("tog för lång tid");
     expect(failureText("en", "slicer-error:boom")).toBe("the slicer reported an error (boom)");
     expect(failureText("sv", "unavailable")).toContain("kunde inte starta");
+    expect(failureText("sv", "too-large")).toContain("ryms inte i byggvolymen");
+    expect(failureText("en", "too-large")).toContain("does not fit the build volume");
   });
 });
 
@@ -63,13 +65,13 @@ const input: QuoteRequestInput = {
   message: "",
   details: {
     materialName: "PLA",
-    pricePerKg: 100,
+    pricePerKg: 120,
     scalePercent: 100,
     dimensionsMm: { widthMm: 60, depthMm: 60, heightMm: 40 },
     filamentGrams: 17.8,
     filamentMetres: 6.0,
     printSeconds: 4020,
-    breakdown: { materialSEK: 1.78, machineSEK: 16.75, totalSEK: 18.53 },
+    breakdown: { materialSEK: 2.14, machineSEK: 16.75, totalSEK: 18.89, machineHourlyRate: 15 },
     methodLabel: "Slicad med OrcaSlicer (WASM)",
   },
 };
@@ -78,7 +80,8 @@ describe("quote email language", () => {
   test("Swedish subject, body and decimal comma", () => {
     expect(quoteRequestSubject(input, "sv")).toStartWith("Prisförfrågan:");
     const body = quoteRequestBody(input, "sv");
-    expect(body).toContain("Pris som visades på sajten: 18,53 kr");
+    expect(body).toContain("Pris som visades på sajten: 18,89 kr");
+    expect(body).toContain("material 2,14 kr + maskintid 16,75 kr (15 kr/h)");
     expect(body).toContain("Filament: 17,8 g (6,0 m)");
     expect(body).toContain("Utskriftstid: 1 h 7 min");
     const params = new URLSearchParams(quoteRequestMailto(input, "sv").split("?")[1]);
@@ -89,7 +92,8 @@ describe("quote email language", () => {
   test("English subject, body and decimal point", () => {
     expect(quoteRequestSubject(input, "en")).toStartWith("Quote request:");
     const body = quoteRequestBody(input, "en");
-    expect(body).toContain("Price shown on the site: 18.53 kr");
+    expect(body).toContain("Price shown on the site: 18.89 kr");
+    expect(body).toContain("material 2.14 kr + machine time 16.75 kr (15 kr/h)");
     expect(t("en", "badge.sliced")).toBe("Sliced");
     expect(t("sv", "badge.sliced")).toBe("Slicad");
   });

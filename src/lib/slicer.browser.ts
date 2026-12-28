@@ -36,12 +36,41 @@ const PROCESS_PROFILE = "0.20 Standard @Snapmaker U1 (0.4 nozzle)";
 const FILAMENT_PROFILES: Record<string, string> = {
   pla: "Snapmaker PLA @U1",
   petg: "Snapmaker PETG @U1",
-  tpu: "Snapmaker TPU 95A @U1",
 };
 /** Material id -> OrcaSlicer filament family, for a material the owner adds. */
-const FILAMENT_TYPES: Record<string, string> = { pla: "PLA", petg: "PETG", tpu: "TPU" };
+const FILAMENT_TYPES: Record<string, string> = { pla: "PLA", petg: "PETG" };
 
-const SLICE_TIMEOUT_MS = 60_000;
+/**
+ * How long a slice may run before the quote falls back to the geometry
+ * estimate. Measured 2026-12-28 with a painted print-layout fixture
+ * (24 parts, 10 colours, ~123k triangles): 108 s headless at 361×240 mm,
+ * 62 s squeezed inside the bed, 40 s unpainted, 25 s at low triangle
+ * count — the painted path and the footprint drive the time, and a
+ * visitor's browser is slower than the probe. Models larger than the
+ * build volume are not sliced at all (see exceedsBuildVolume); what
+ * remains is a genuinely large in-bed model, which gets two minutes
+ * before the labelled estimate takes over.
+ */
+const SLICE_TIMEOUT_MS = 120_000;
+
+/**
+ * Whether the model, at the chosen scale and in its uploaded orientation,
+ * exceeds the printer's build volume on any axis. Such a plate cannot be
+ * printed as one piece, and slicing it anyway only burns minutes in the
+ * visitor's browser before the timeout (the 361×240 mm ball-buddies print
+ * layout, 2026-12-28) — so the quote goes straight to the geometry
+ * estimate with this as the named reason.
+ */
+export function exceedsBuildVolume(
+  dimensionsMm: { widthMm: number; depthMm: number; heightMm: number },
+  buildVolume: { xMm: number; yMm: number; zMm: number },
+): boolean {
+  return (
+    dimensionsMm.widthMm > buildVolume.xMm ||
+    dimensionsMm.depthMm > buildVolume.yMm ||
+    dimensionsMm.heightMm > buildVolume.zMm
+  );
+}
 
 export type BrowserSlice = {
   grams: number;
@@ -63,6 +92,7 @@ export type SlicePaint = { facets: Int32Array; hex: string; extruderCount: numbe
 
 /** Why a slice did not happen, in terms the quote card can show. */
 export type SliceFailureReason =
+  | "too-large"
   | "timeout"
   | "slicer-error"
   | "no-preset"
@@ -82,6 +112,8 @@ const failed = (reason: SliceFailureReason, detail?: string): SliceOutcome => ({
 /** Short plain-language explanation of a failure, for the quote card. */
 export function sliceFailureText(failure: SliceFailure): string {
   switch (failure.reason) {
+    case "too-large":
+      return "the model does not fit the build volume in this orientation";
     case "timeout":
       return "the slicer timed out";
     case "slicer-error":

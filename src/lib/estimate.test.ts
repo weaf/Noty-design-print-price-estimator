@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { buildQuote, scaleMetrics } from "./estimate";
 import { sampleModels } from "./mesh";
 import { defaultSettings, normaliseSettings } from "./pricing.config";
+import livePrices from "../../prices.json";
 
 const sample = (id: string) => {
   const found = sampleModels().find((s) => s.id === id);
@@ -17,9 +18,10 @@ describe("price formula", () => {
       sliced: { grams: 1000, metres: 335, seconds: 3600, slicer: "Test" },
     });
     expect(quote.method).toBe("slicer");
-    expect(quote.breakdown.materialSEK).toBe(100); // 1 kg PLA at 100 kr/kg
+    expect(quote.breakdown.materialSEK).toBe(120); // 1 kg PLA at 120 kr/kg
     expect(quote.breakdown.machineSEK).toBe(15); // 1 h at 15 kr/h
-    expect(quote.breakdown.totalSEK).toBe(115);
+    expect(quote.breakdown.totalSEK).toBe(135);
+    expect(quote.breakdown.machineHourlyRate).toBe(15); // rate shown next to the machine total
   });
 
   test("small quotes have no minimum charge (owner decision 2026-12-27)", () => {
@@ -30,9 +32,9 @@ describe("price formula", () => {
       sliced: { grams: 17.8, metres: 6.0, seconds: 4020, slicer: "Test" },
     });
     const { materialSEK, machineSEK, totalSEK } = quote.breakdown;
-    expect(materialSEK).toBe(1.78); // 17,8 g PLA at 100 kr/kg
+    expect(materialSEK).toBe(2.14); // 17,8 g PLA at 120 kr/kg
     expect(machineSEK).toBe(16.75); // 1 h 7 min at 15 kr/h
-    expect(totalSEK).toBe(18.53);
+    expect(totalSEK).toBe(18.89);
     expect(totalSEK).toBeLessThan(50);
   });
 
@@ -75,16 +77,27 @@ describe("fallback calibration", () => {
 describe("shipped defaults match live prices.json", () => {
   test("material prices and densities", () => {
     const byId = Object.fromEntries(defaultSettings.materials.map((m) => [m.id, m]));
-    expect(byId.pla?.pricePerKg).toBe(100);
-    expect(byId.petg?.pricePerKg).toBe(100);
+    expect(byId.pla?.pricePerKg).toBe(120);
+    expect(byId.petg?.pricePerKg).toBe(120);
     expect(byId.petg?.densityGcm3).toBe(1.24);
-    expect(byId.tpu?.pricePerKg).toBe(450);
+    // TPU was removed from the material list (owner decision 2026-12-28).
+    expect(byId.tpu).toBeUndefined();
+    expect(defaultSettings.materials.map((m) => m.id)).toEqual(["pla", "petg"]);
     expect(defaultSettings.machine.hourlyRate).toBe(15);
+  });
+
+  test("the live prices.json carries the same materials and rates", () => {
+    // prices.json is the file the owner edits to change real prices; the
+    // shipped defaults must not drift from it (120 kr/kg, no TPU).
+    expect(livePrices.materials.map((m) => [m.id, m.pricePerKg])).toEqual(
+      defaultSettings.materials.map((m) => [m.id, m.pricePerKg]),
+    );
+    expect(livePrices.machine.hourlyRate).toBe(defaultSettings.machine.hourlyRate);
   });
 
   test("normaliseSettings falls back to defaults on junk", () => {
     const settings = normaliseSettings({ materials: "nope", machine: { hourlyRate: "x" } });
-    expect(settings.materials.map((m) => m.pricePerKg)).toEqual([100, 100, 450]);
+    expect(settings.materials.map((m) => m.pricePerKg)).toEqual([120, 120]);
     expect(settings.machine.hourlyRate).toBe(15);
     expect(settings.machine.effectiveFlowMm3s).toBe(3.2);
   });

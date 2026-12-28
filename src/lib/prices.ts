@@ -13,7 +13,9 @@ import {
   type Settings,
 } from "./pricing.config";
 
-const STORAGE_KEY = "noty.printlab.prices";
+// v2: the material list and prices changed (TPU removed, 120 kr/kg,
+// 2026-12-28) — a v1 cache must not keep serving the old list for 30 minutes.
+const STORAGE_KEY = "noty.printlab.prices.v2";
 const CACHE_MS = PRICES_CACHE_MINUTES * 60 * 1000;
 
 type Cached = { at: number; settings: Settings };
