@@ -2,6 +2,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import { ModelViewer } from "~/components/ModelViewer";
 import { QuoteRequestForm } from "~/components/QuoteRequestForm";
+import { SliceProgress } from "~/components/SliceProgress";
+import type { SliceProgressState } from "~/lib/slice-progress";
 import { buildQuote, type Quote } from "~/lib/estimate";
 import { cachedPrices, loadPrices } from "~/lib/prices";
 import type { Settings } from "~/lib/pricing.config";
@@ -32,6 +34,8 @@ function Home() {
   /** Free text in the scale field while typing; null follows scalePercent. */
   const [scaleText, setScaleText] = useState<string | null>(null);
   const [loadingQuote, setLoadingQuote] = useState(false);
+  /** Live slice progress for the quote card; null when no slice is running. */
+  const [sliceProgress, setSliceProgress] = useState<SliceProgressState | null>(null);
   const [parsing, setParsing] = useState(false);
   const [error, setError] = useState<MessageKey | null>(null);
   /** Set when the current model arrived via a brepia_viewer handoff. */
@@ -93,7 +97,17 @@ function Home() {
           if (exceedsBuildVolume(scaledDims, settings.buildVolume)) {
             estimateReason = "too-large";
           } else {
-            const outcome = await sliceInBrowser(stl, settings, chosenMaterial, target.colors?.paint);
+            const startedAt = Date.now();
+            setSliceProgress({ phase: "preparing", fraction: null, startedAt });
+            const outcome = await sliceInBrowser(
+              stl,
+              settings,
+              chosenMaterial,
+              target.colors?.paint,
+              (progress) => {
+                if (token === sliceToken.current) setSliceProgress({ ...progress, startedAt });
+              },
+            );
             if (token !== sliceToken.current) return;
             if (outcome.slice) {
               setQuote(
@@ -131,7 +145,10 @@ function Home() {
           }),
         );
       } finally {
-        if (token === sliceToken.current) setLoadingQuote(false);
+        if (token === sliceToken.current) {
+          setLoadingQuote(false);
+          setSliceProgress(null);
+        }
       }
     },
     [settings],
@@ -399,6 +416,12 @@ function Home() {
                       : t("badge.noModel")}
             </span>
           </div>
+
+          {sliceProgress && (
+            <div className="px-6 pt-4">
+              <SliceProgress progress={sliceProgress} />
+            </div>
+          )}
 
           {error && (
             <p className="mx-6 mt-4 rounded-lg border border-rose-400/25 bg-rose-500/10 px-3 py-2 text-xs leading-relaxed text-rose-200">

@@ -26,6 +26,9 @@
  */
 import { resolveSliceSeconds } from "./gcode-time";
 import type { Settings } from "./pricing.config";
+import type { SliceProgressUpdate } from "./slice-progress";
+
+export type { SliceProgressUpdate };
 
 /** Shown on the quote card as "<name> slice". */
 export const BROWSER_SLICER_NAME = "OrcaSlicer (WASM)";
@@ -246,12 +249,22 @@ export function sliceInBrowser(
   settings: Settings,
   materialId: string,
   paint?: SlicePaint | null,
+  onProgress?: (progress: SliceProgressUpdate) => void,
 ): Promise<SliceOutcome> {
   if (typeof window === "undefined" || !stl.byteLength) {
     return Promise.resolve(failed("unavailable"));
   }
+  // Feedback starts now, even if this request queues behind a running slice.
+  onProgress?.({ phase: "preparing", fraction: null });
   return new Promise<SliceOutcome>((resolve) => {
-    const request: QueuedSlice = { stl, settings, materialId, paint: paint ?? null, resolve };
+    const request: QueuedSlice = {
+      stl,
+      settings,
+      materialId,
+      paint: paint ?? null,
+      onProgress: onProgress ?? null,
+      resolve,
+    };
     if (sliceRunning) {
       queuedSlice?.resolve(failed("superseded"));
       queuedSlice = request;
@@ -266,6 +279,7 @@ type QueuedSlice = {
   settings: Settings;
   materialId: string;
   paint: SlicePaint | null;
+  onProgress: ((progress: SliceProgressUpdate) => void) | null;
   resolve: (outcome: SliceOutcome) => void;
 };
 
@@ -282,7 +296,9 @@ let queuedSlice: QueuedSlice | null = null;
 async function runSlice(request: QueuedSlice): Promise<void> {
   sliceRunning = true;
   try {
-    request.resolve(await sliceOnce(request.stl, request.settings, request.materialId, request.paint));
+    request.resolve(
+      await sliceOnce(request.stl, request.settings, request.materialId, request.paint, request.onProgress),
+    );
   } catch (err) {
     request.resolve(failed("slicer-error", err instanceof Error ? err.message : String(err)));
   } finally {
@@ -298,6 +314,7 @@ async function sliceOnce(
   settings: Settings,
   materialId: string,
   paint: SlicePaint | null,
+  onProgress: ((progress: SliceProgressUpdate) => void) | null,
 ): Promise<SliceOutcome> {
   const densityGcm3 =
     settings.materials.find((material) => material.id === materialId)?.densityGcm3 ??
@@ -360,9 +377,22 @@ async function sliceOnce(
   // streamed chunks too, in case that changes. Unpainted slices stream and
   // are discarded layer by layer as before.
   const streamedGcode: string[] = [];
+  // The kernel reports real progress (layers done of total) for painted and
+  // unpainted slices alike; forward it, throttled to whole-percent changes
+  // so a tall model does not re-render the quote card per layer.
+  onProgress?.({ phase: "slicing", fraction: null });
+  let lastPercent = -1;
   try {
     result = await Promise.race([
       client.slice(stl, params, {
+        onProgress: (done, total) => {
+          if (!onProgress || !(total > 0)) return;
+          const fraction = Math.min(1, Math.max(0, done / total));
+          const percent = Math.round(fraction * 100);
+          if (percent === lastPercent) return;
+          lastPercent = percent;
+          onProgress({ phase: "slicing", fraction });
+        },
         onLayer: (layer) => {
           if (painted && layer.gcode) streamedGcode.push(layer.gcode);
         },
@@ -379,6 +409,8 @@ async function sliceOnce(
     return failed("timeout", `no result within ${Math.round(SLICE_TIMEOUT_MS / 1000)} s`);
   }
   if (result.error) return failed("slicer-error", String(result.error));
+  // A painted slice still has its G-code time integration ahead of it.
+  onProgress?.({ phase: "pricing", fraction: 1 });
 
   const filamentMm = Number(result.stats?.filament_mm);
   const seconds = resolveSliceSeconds(

@@ -7,6 +7,8 @@ import { cachedPrices, loadPrices, pricesFetchedAt } from "~/lib/prices";
 import { PRICES_CACHE_MINUTES, normaliseSettings, type Settings } from "~/lib/pricing.config";
 import { dec, durationText, failureText, gramsText, kr, methodText, rateText, type MessageKey } from "~/lib/i18n";
 import { LanguageSwitcher, useLanguage } from "~/components/language";
+import { SliceProgress } from "~/components/SliceProgress";
+import type { SliceProgressState } from "~/lib/slice-progress";
 
 export const Route = createFileRoute("/settings")({
   component: SettingsPage,
@@ -90,6 +92,8 @@ function SettingsPage() {
   /** True once a slice attempt has finished — before that, no numbers show. */
   const [sliceResolved, setSliceResolved] = useState(false);
   const [slicing, setSlicing] = useState(true);
+  /** Live slice progress for the sample quote card. */
+  const [sliceProgress, setSliceProgress] = useState<SliceProgressState | null>(null);
   const sliceToken = useRef(0);
   const slicedKey = useRef<string | null>(null);
   const draftRef = useRef(draft);
@@ -126,7 +130,18 @@ function SettingsPage() {
         let failure: string | null = null;
         try {
           const { sliceInBrowser } = await import("~/lib/slicer.browser");
-          const outcome = await sliceInBrowser(stl, draftRef.current as Settings, materialId);
+          const startedAt = Date.now();
+          if (token === sliceToken.current)
+            setSliceProgress({ phase: "preparing", fraction: null, startedAt });
+          const outcome = await sliceInBrowser(
+            stl,
+            draftRef.current as Settings,
+            materialId,
+            null,
+            (progress) => {
+              if (token === sliceToken.current) setSliceProgress({ ...progress, startedAt });
+            },
+          );
           result = outcome.slice;
           if (outcome.failure)
             failure = outcome.failure.detail
@@ -141,6 +156,7 @@ function SettingsPage() {
         setSliceFailure(failure);
         setSliceResolved(true);
         setSlicing(false);
+        setSliceProgress(null);
       })();
     }, SLICE_DEBOUNCE_MS);
     return () => clearTimeout(timer);
@@ -260,6 +276,12 @@ function SettingsPage() {
               <p className="mt-1 text-[11px] text-zinc-500">
                 {sample ? t(`sample.${sample.id}` as MessageKey) : ""} · {sample?.note} · 100 % · {quote?.material.name ?? draft.materials[0]?.name}
               </p>
+
+              {sliceProgress && (
+                <div className="mt-3">
+                  <SliceProgress progress={sliceProgress} />
+                </div>
+              )}
 
               <div className={`mt-4 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3 transition-opacity ${slicing ? "opacity-50" : ""}`}>
                 <p className="text-[10px] uppercase tracking-[0.14em] text-zinc-500">{t("filament.title")}</p>
