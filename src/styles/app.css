@@ -1,5 +1,28 @@
 @import "tailwindcss";
 
+/* Indeterminate slice-progress bar, before the kernel reports a fraction. */
+@keyframes slice-progress-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+.slice-progress-indeterminate {
+  animation: slice-progress-slide 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slice-progress-indeterminate {
+    animation: none;
+    transform: none;
+    width: 100%;
+    opacity: 0.5;
+  }
+}
+
 @layer base {
   html,
   body {
