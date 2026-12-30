@@ -117,6 +117,34 @@ Validation and origin rules:
 - Nothing is uploaded anywhere: the model moves between two browser windows
   on the visitor's own machine and is sliced locally, like an upload.
 
+Optional pre-sliced estimate: a sender that has already sliced the model
+with the standard parameters or a named preset may attach the result as
+`printEstimate` — only on an exact parameter match. When the metadata
+validates (version/source, dimensions within the build volume, plausible
+time and grams, 1–16 filaments with `#RRGGBB` colours, prime tower within
+the total, material PLA/PETG) and matches the handed-over model's
+dimensions, the quote is shown instantly from the metadata — grams per
+colour, prime tower, time and dimensions — clearly labelled
+pre-calculated, with prices always computed from `prices.json`. Missing
+or invalid metadata is ignored silently and the model is sliced as usual.
+If the visitor picks another material or a scale other than 100 %, the
+metadata no longer applies and a real slice runs instead.
+
+```js
+printEstimate: {
+  version: 1,
+  source: "pre-sliced",
+  modelId: "ball-buddies",
+  presetName: "Pac man", // optional
+  parameterHash: "…", // identifies the exact parameter set
+  dimensionsMm: { x: 148.3, y: 102.5, z: 140.5 },
+  printTimeSeconds: 72960,
+  filaments: [{ colorHex: "#FFCC05", grams: 87.4 }],
+  primeTowerGrams: 19.8, // optional, included in the filament total
+  profile: { printer: "Snapmaker U1", material: "PLA" },
+}
+```
+
 To allow another sender origin, add it to the allowlist in
 `src/lib/handoff.ts` (`HANDOFF_ORIGIN`) — deliberately a code change, not a
 runtime setting, so the set of trusted senders is reviewable in git history.

@@ -11,6 +11,12 @@ import { MeshParseError, parseMeshFile, sampleModels, toBinaryStl, type ParsedMe
 import { dec, durationText, failureText, gramsText, kr, methodText, rateText, type MessageKey } from "~/lib/i18n";
 import { LanguageSwitcher, useLanguage } from "~/components/language";
 import { installHandoffListener, type HandoffModel } from "~/lib/handoff";
+import {
+  buildPreSlicedQuote,
+  printEstimateApplies,
+  printEstimateMatchesModel,
+  type PrintEstimate,
+} from "~/lib/print-estimate";
 
 export const Route = createFileRoute("/")({
   component: Home,
@@ -41,6 +47,11 @@ function Home() {
   /** Set when the current model arrived via a brepia_viewer handoff. */
   const [handoffNotice, setHandoffNotice] = useState<{ modelName?: string } | null>(null);
   const [handoffModelName, setHandoffModelName] = useState<string | null>(null);
+  /** Validated pre-sliced metadata for the current model, when handed over. */
+  const [preEstimate, setPreEstimate] = useState<PrintEstimate | null>(null);
+  const settingsRef = useRef<Settings | null>(null);
+  /** Profile material from metadata, applied once prices have loaded. */
+  const pendingMaterial = useRef<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   /** Identifies the newest quote request, so a slow slice cannot overwrite a newer one. */
@@ -56,11 +67,18 @@ function Home() {
     void loadPrices().then((loaded) => {
       if (cancelled) return;
       setSettings(loaded);
-      setMaterialId((current) =>
-        loaded.materials.some((material) => material.id === current)
+      settingsRef.current = loaded;
+      const pending = pendingMaterial.current;
+      pendingMaterial.current = null;
+      setMaterialId((current) => {
+        const wanted = pending
+          ? loaded.materials.find((material) => material.id.toUpperCase() === pending)
+          : undefined;
+        if (wanted) return wanted.id;
+        return loaded.materials.some((material) => material.id === current)
           ? current
-          : (loaded.materials[0]?.id ?? ""),
-      );
+          : (loaded.materials[0]?.id ?? "");
+      });
     });
     return () => {
       cancelled = true;
@@ -71,6 +89,19 @@ function Home() {
     async (target: ParsedMesh, chosenMaterial: string, scale: number) => {
       if (!settings) return;
       const token = ++sliceToken.current;
+      // Pre-sliced metadata on an exact match: price instantly, no slice.
+      // Another material or scale falls through to a real slice below, so
+      // the metadata can never silently price something it does not describe.
+      if (
+        preEstimate &&
+        printEstimateApplies(preEstimate, chosenMaterial, scale) &&
+        printEstimateMatchesModel(preEstimate, target.metrics)
+      ) {
+        setLoadingQuote(false);
+        setSliceProgress(null);
+        setQuote(buildPreSlicedQuote(preEstimate, settings, target.metrics));
+        return;
+      }
       setLoadingQuote(true);
       // The model goes to the slicer as a binary STL at the chosen scale.
       const stl = toBinaryStl(target.positions, scale / 100);
@@ -151,7 +182,7 @@ function Home() {
         }
       }
     },
-    [settings],
+    [settings, preEstimate],
   );
 
   // Re-quote whenever the model, the material, the scale or the settings change.
@@ -167,6 +198,19 @@ function Home() {
     setQuote(null);
     setHandoffNotice(handoff ? { modelName: handoff.modelName } : null);
     setHandoffModelName(handoff?.modelName ?? null);
+    // Metadata belongs to this model only; an upload or sample clears it.
+    const estimate = handoff?.printEstimate ?? null;
+    setPreEstimate(estimate);
+    if (estimate) {
+      // The material picker mirrors the pre-sliced profile.
+      const match = settingsRef.current?.materials.find(
+        (material) => material.id.toUpperCase() === estimate.profile.material,
+      );
+      if (match) setMaterialId(match.id);
+      else pendingMaterial.current = estimate.profile.material;
+      setScalePercent(100);
+      setScaleText(null);
+    }
   }, []);
 
   /** Parse a model buffer and show it; false (with the error shown) on failure. */
@@ -398,7 +442,7 @@ function Home() {
               className={`rounded-full border px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.14em] ${
                 loadingQuote
                   ? "border-sky-400/25 bg-sky-400/10 text-sky-300"
-                  : quote?.method === "slicer"
+                  : quote?.method === "slicer" || quote?.method === "pre-sliced"
                     ? "border-sky-400/25 bg-sky-400/10 text-sky-300"
                     : quote?.method === "estimate"
                       ? "border-amber-400/25 bg-amber-400/10 text-amber-300"
@@ -407,8 +451,10 @@ function Home() {
             >
               {loadingQuote
                 ? t("badge.slicing")
-                : quote?.method === "slicer"
-                  ? t("badge.sliced")
+                : quote?.method === "pre-sliced"
+                  ? t("badge.preSliced")
+                  : quote?.method === "slicer"
+                    ? t("badge.sliced")
                   : quote?.method === "estimate"
                     ? t("badge.estimate")
                     : mesh
@@ -601,8 +647,10 @@ function Home() {
             <p className="text-[11px] leading-relaxed text-zinc-500">
               {loadingQuote
                 ? t("footer.slicing")
-                : quote?.method === "slicer"
-                  ? t("footer.sliced")
+                : quote?.method === "pre-sliced"
+                  ? t("footer.preSliced")
+                  : quote?.method === "slicer"
+                    ? t("footer.sliced")
                   : quote?.method === "estimate"
                     ? t("footer.estimate", { reason: failureText(lang, quote.estimateReason) })
                     : t("footer.empty")}

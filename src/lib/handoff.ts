@@ -12,6 +12,8 @@
  * file extension, empty or oversized data — is ignored silently.
  */
 
+import { validatePrintEstimate, type PrintEstimate } from "./print-estimate";
+
 /** The only origin allowed to hand a model to this site. */
 export const HANDOFF_ORIGIN = "https://viewer.notydesign.se";
 
@@ -30,6 +32,12 @@ export interface HandoffModel {
   modelName?: string;
   /** Where the model lives at the sender, when provided. */
   sourceUrl?: string;
+  /**
+   * Validated pre-sliced estimate metadata, when the sender attached it on
+   * an exact parameter match. Invalid metadata is dropped here, so the
+   * model is simply sliced as usual.
+   */
+  printEstimate?: PrintEstimate;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -65,6 +73,7 @@ export function parseHandoffMessage(origin: string, data: unknown): HandoffModel
     data: file.data,
     modelName: optionalString(model.name),
     sourceUrl: optionalString(model.sourceUrl),
+    printEstimate: validatePrintEstimate(data.printEstimate) ?? undefined,
   };
 }
 

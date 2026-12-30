@@ -55,6 +55,7 @@ const en = {
   "badge.slicing": "Slicing…",
   "badge.sliced": "Sliced",
   "badge.estimate": "Estimate",
+  "badge.preSliced": "Pre-calculated",
   "badge.noQuote": "No quote yet",
   "badge.noModel": "No model yet",
   "progress.preparing": "Preparing the model…",
@@ -82,6 +83,7 @@ const en = {
   "line.total": "Total",
   "method.sliced": "{slicer} slice",
   "method.estimate": "Geometry estimate",
+  "method.preSliced": "Pre-calculated from a pre-sliced profile",
   "method.estimateReason": "Geometry estimate — {reason}",
   "failure.tooLarge": "the model does not fit the build volume in this orientation",
   "failure.timeout": "the slicer timed out",
@@ -97,6 +99,8 @@ const en = {
     "Sliced in your browser with the OrcaSlicer engine and this site's print settings — the grams and the print time come from the slice itself. Your model never left this page. Final price is confirmed when the order is placed.",
   "footer.estimate":
     "Estimated from your model's geometry, its size and the material you picked, because {reason}. Final price is confirmed after slicing.",
+  "footer.preSliced":
+    "Pre-calculated: this model was sliced in advance with the standard settings, so the price is shown right away. Change the material or scale and it is sliced here instead. Final price is confirmed when the order is placed.",
   "footer.empty":
     "Upload a model or pick a sample to get an instant quote. Slicing happens in your browser — your model never leaves this page.",
   "form.title": "Request this print",
@@ -219,6 +223,7 @@ const sv: Record<MessageKey, string> = {
   "badge.slicing": "Slicar…",
   "badge.sliced": "Slicad",
   "badge.estimate": "Uppskattning",
+  "badge.preSliced": "Förberäknad",
   "badge.noQuote": "Inget pris än",
   "badge.noModel": "Ingen modell än",
   "progress.preparing": "Förbereder modellen…",
@@ -246,6 +251,7 @@ const sv: Record<MessageKey, string> = {
   "line.total": "Totalt",
   "method.sliced": "Slicad med {slicer}",
   "method.estimate": "Geometriuppskattning",
+  "method.preSliced": "Förberäknat från en förslicad profil",
   "method.estimateReason": "Geometriuppskattning — {reason}",
   "failure.tooLarge": "modellen ryms inte i byggvolymen i den här orienteringen",
   "failure.timeout": "slicern tog för lång tid",
@@ -261,6 +267,8 @@ const sv: Record<MessageKey, string> = {
     "Slicad i din webbläsare med OrcaSlicer och sajtens utskriftsinställningar — gram och utskriftstid kommer från själva slicen. Modellen lämnade aldrig sidan. Slutpriset bekräftas när beställningen läggs.",
   "footer.estimate":
     "Uppskattat från modellens geometri, storlek och materialet du valt, eftersom {reason}. Slutpriset bekräftas efter slicning.",
+  "footer.preSliced":
+    "Förberäknat: modellen slicades i förväg med standardinställningarna, så priset visas direkt. Ändrar du material eller skala slicas den här i stället. Slutpriset bekräftas när beställningen läggs.",
   "footer.empty":
     "Ladda upp en modell eller välj ett exempel för att få ett direktpris. Slicningen sker i din webbläsare — modellen lämnar aldrig sidan.",
   "form.title": "Beställ utskriften",
@@ -379,8 +387,9 @@ export function failureText(lang: Lang, reason: string | null | undefined): stri
 /** Localised "how the numbers were made" label for a quote. */
 export function methodText(
   lang: Lang,
-  quote: { method: "slicer" | "estimate"; slicerName?: string | null; estimateReason?: string | null },
+  quote: { method: "slicer" | "estimate" | "pre-sliced"; slicerName?: string | null; estimateReason?: string | null },
 ): string {
+  if (quote.method === "pre-sliced") return t(lang, "method.preSliced");
   if (quote.method === "slicer") return t(lang, "method.sliced", { slicer: quote.slicerName ?? "OrcaSlicer" });
   return quote.estimateReason
     ? t(lang, "method.estimateReason", { reason: failureText(lang, quote.estimateReason) })
