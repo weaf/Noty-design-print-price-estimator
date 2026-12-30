@@ -13,7 +13,8 @@ export type MeshMetrics = {
 };
 
 /** Which way the numbers were produced: a real slice, or the geometry estimate. */
-export type QuoteMethod = "slicer" | "estimate";
+/** "pre-sliced": numbers from validated pre-sliced metadata, not sliced here. */
+export type QuoteMethod = "slicer" | "estimate" | "pre-sliced";
 
 /**
  * What the customer sees. Deliberately carries no print settings — only the
@@ -99,6 +100,10 @@ export type QuoteInput = {
   colors?: { hex: string; share: number }[] | null;
   /** why there is no slice, shown with the estimate label when sliced is absent */
   estimateReason?: string | null;
+  /** the sliced numbers came from pre-sliced metadata, not a slice here */
+  preSliced?: boolean;
+  /** dimensions to show instead of the scaled mesh metrics (pre-sliced) */
+  dimensionsMm?: { widthMm: number; depthMm: number; heightMm: number };
 };
 
 /**
@@ -219,19 +224,27 @@ export function buildQuote(input: QuoteInput): Quote {
     currency: cfg.currency,
     material: { id: material.id, name: material.name, pricePerKg: material.pricePerKg },
     scalePercent,
-    method: sliced ? "slicer" : "estimate",
+    method: sliced ? (input.preSliced ? "pre-sliced" : "slicer") : "estimate",
     slicerName: sliced ? sliced.slicer : null,
     estimateReason: sliced ? null : (input.estimateReason ?? null),
     methodLabel: sliced
-      ? `${sliced.slicer} slice`
+      ? input.preSliced
+        ? "Pre-calculated (pre-sliced)"
+        : `${sliced.slicer} slice`
       : input.estimateReason
         ? `Geometry estimate — ${input.estimateReason}`
         : "Geometry estimate",
-    dimensionsMm: {
-      widthMm: round(scaled.widthMm, 1),
-      depthMm: round(scaled.depthMm, 1),
-      heightMm: round(scaled.heightMm, 1),
-    },
+    dimensionsMm: input.dimensionsMm
+      ? {
+          widthMm: round(input.dimensionsMm.widthMm, 1),
+          depthMm: round(input.dimensionsMm.depthMm, 1),
+          heightMm: round(input.dimensionsMm.heightMm, 1),
+        }
+      : {
+          widthMm: round(scaled.widthMm, 1),
+          depthMm: round(scaled.depthMm, 1),
+          heightMm: round(scaled.heightMm, 1),
+        },
     filamentGrams: round(filamentGrams, 1),
     filamentMetres: round(filamentMetres, 2),
     filaments,
